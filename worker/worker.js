@@ -208,6 +208,7 @@ async function handleRead(body, origin, env) {
   if (!/^https?:\/\//i.test(url)) return json({ error: 'لينك غير صالح' }, 400, origin, env);
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20000);
+  let status = 0;
   try {
     const r = await fetch(url, {
       signal: ac.signal,
@@ -215,20 +216,30 @@ async function handleRead(body, origin, env) {
       redirect: 'follow',
     });
     clearTimeout(timer);
+    status = r.status;
     const ct = r.headers.get('content-type') || '';
     const raw = await r.text();
-    let out;
-    if (ct.includes('text/html')) out = htmlToText(raw);
-    else out = { title: '', text: raw.replace(/[ \t]+/g, ' ').trim() };
-    const text = out.text.slice(0, 14000);
-    return json({ url, status: r.status, title: out.title, text, truncated: out.text.length > 14000 }, 200, origin, env);
+    let out = ct.includes('text/html') ? htmlToText(raw) : { title: '', text: raw.replace(/[ \t]+/g, ' ').trim() };
+    const challenge = /just a moment|performing security verification|enable javascript and cookies|attention required/i;
+    if (r.status >= 400 || challenge.test(out.text.slice(0, 400))) {
+      try {
+        const jr = await fetch('https://r.jina.ai/' + url, { headers: { 'User-Agent': 'MostafaAgent/1.0' } });
+        if (jr.ok) {
+          const jt = await jr.text();
+          if (jt && !challenge.test(jt.slice(0, 400))) out = { title: '', text: jt.replace(/^Title:[^\n]*\n/, '').trim() };
+        }
+      } catch (e) {}
+    }
+    if (!out.text || challenge.test(out.text.slice(0, 300))) {
+      return json({ url, status, error: 'الصفحة بتحمي نفسها من القراءة الآلية (حماية Cloudflare)، محتاجة تتفتح من متصفحك انت.' }, 200, origin, env);
+    }
+    return json({ url, status, title: out.title, text: out.text.slice(0, 14000), truncated: out.text.length > 14000 }, 200, origin, env);
   } catch (e) {
     clearTimeout(timer);
-    return json({ error: 'مش قادر أفتح اللينك: ' + (e.message || e) }, 502, origin, env);
+    return json({ url, error: 'مش قادر أفتح اللينك: ' + (e.message || e) }, 502, origin, env);
   }
 }
 
-/* ---------- /jobs ---------- */
 async function handleJobs(env, origin) {
   const repo = env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot';
   const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MostafaAgent' };
