@@ -217,3 +217,5 @@ button{font-family:inherit;cursor:pointer}
 
 .code-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .code-row input{flex:1;min-width:160px;background:#0a0d12;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:9px 11px;font-family:inherit;font-size:13px}
+
+.code-row select{background:#0a0d12;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:9px 10px;font-family:inherit;font-size:13px}
