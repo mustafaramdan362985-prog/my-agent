@@ -18,6 +18,8 @@ const PROVIDERS = [
     models: ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'] },
   { id: 'cerebras', kind: 'openai', base: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY',
     models: ['gpt-oss-120b', 'llama3.1-8b'] },
+  { id: 'mistral', kind: 'openai', base: 'https://api.mistral.ai/v1', keyEnv: 'MISTRAL_API_KEY',
+    models: ['mistral-small-latest', 'open-mistral-nemo'] },
   { id: 'openrouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY',
     models: ['deepseek/deepseek-chat-v3.1:free', 'z-ai/glm-4.5-air:free'] },
 ];
@@ -410,6 +412,53 @@ async function handleImg(url, origin, env) {
   }
 }
 
+
+/* ---------- /vision : قراءة صورة/PDF/صوت/فيديو (Gemini multimodal) ---------- */
+async function handleVision(body, origin, env) {
+  const key = env.GEMINI_API_KEY;
+  if (!key) return json({ error: 'قراءة الملفات محتاجة مفتاح Gemini' }, 503, origin, env);
+  const mime = String(body.mime || '').slice(0, 80);
+  const data = String(body.data || '');
+  const prompt = String(body.prompt || 'لخّص محتوى الملف واستخرج أهم المعلومات').slice(0, 4000);
+  if (!data) return json({ error: 'مفيش ملف' }, 400, origin, env);
+  const bytes = Math.floor(data.length * 0.75);
+  if (bytes > 12 * 1024 * 1024) return json({ error: 'الملف أكبر من 12 ميجا. جرب ملف أصغر.' }, 400, origin, env);
+
+  const system = (typeof env.MEMORY_PROFILE === 'string' ? '# بروفايل المستخدم\n' + env.MEMORY_PROFILE + '\n\n' : '') +
+    'انت مساعد مصطفى. حلّل الملف المرفق بدقة، ورد بالعربي المصري، منظم ومختصر ومفيد.';
+
+  const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
+  const tried = [];
+  for (const model of models) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 40000);
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 3072 },
+        }),
+        signal: ac.signal,
+      });
+      clearTimeout(timer);
+      const txt = await r.text();
+      if (!r.ok) { tried.push(model + ': ' + txt.slice(0, 160)); continue; }
+      const d = JSON.parse(txt);
+      const c = d.candidates && d.candidates[0];
+      const out = c && c.content && c.content.parts ? c.content.parts.map(x => x.text || '').join('').trim() : '';
+      if (!out) { tried.push(model + ': فاضي'); continue; }
+      return json({ reply: out, provider: 'gemini', model }, 200, origin, env);
+    } catch (e) {
+      clearTimeout(timer);
+      tried.push(model + ': ' + (e.message || e));
+    }
+  }
+  return json({ error: 'مش قادر أقرا الملف دلوقتي', tried }, 503, origin, env);
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -439,6 +488,7 @@ export default {
       if (url.pathname === '/search' && request.method === 'POST') return handleSearch(await request.json(), origin, env);
       if (url.pathname === '/run' && request.method === 'POST') return handleRun(await request.json(), origin, env);
       if (url.pathname === '/img' && request.method === 'GET') return handleImg(url, origin, env);
+      if (url.pathname === '/vision' && request.method === 'POST') return handleVision(await request.json(), origin, env);
       return json({ error: 'مش موجود' }, 404, origin, env);
     } catch (e) {
       return json({ error: 'خطأ داخلي: ' + (e.message || String(e)) }, 500, origin, env);
