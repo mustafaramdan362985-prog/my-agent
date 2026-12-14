@@ -559,8 +559,10 @@ function md(src) {
     const items = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
     if (!items.length) return m;
     const ordered = /^\d+[.)]/.test(items[0]);
+    const startNum = ordered ? (items[0].match(/^(\d+)/) || [])[1] : null;
     const lis = items.map(l => '<li>' + l.replace(/^[ \t]*(?:[-•*]|\d+[.)])[ \t]+/, '') + '</li>').join('');
-    return '\n' + (ordered ? '<ol>' : '<ul>') + lis + (ordered ? '</ol>' : '</ul>') + '\n';
+    const openTag = ordered ? ('<ol' + (startNum && startNum !== '1' ? ' start="' + startNum + '"' : '') + '>') : '<ul>';
+    return '\n' + openTag + lis + (ordered ? '</ol>' : '</ul>') + '\n';
   });
   // دمج القوايم المتقطعة بسطر فاضي عشان الترقيم يكمل صح
   s = s.replace(/<\/(ol|ul)>\s*<\1>/g, '');
