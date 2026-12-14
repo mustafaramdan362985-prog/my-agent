@@ -1,5 +1,5 @@
 /**
- * مساعد مصطفى — Cloudflare Worker (الخطة المجانية)
+ * Pharos — Cloudflare Worker (الخطة المجانية)
  * -------------------------------------------------
  * - المفاتيح كلها في Secrets بتاعة الـ Worker، مش في الصفحة ولا في أي ريبو.
  * - بيجرب أكتر من مزود بالترتيب: Gemini -> Groq -> Cerebras -> OpenRouter
@@ -23,7 +23,7 @@ const PROVIDERS = [
 ];
 
 const DEFAULT_ORIGINS = [
-  'https://mustafaramdan362985-prog.github.io',
+  'https://your-user.github.io',
 ];
 
 function allowedOrigins(env) {
@@ -34,7 +34,7 @@ function allowedOrigins(env) {
 function cors(origin, env) {
   const ok = origin && (allowedOrigins(env).has(origin) || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1'));
   return {
-    'Access-Control-Allow-Origin': ok ? origin : 'https://mustafaramdan362985-prog.github.io',
+    'Access-Control-Allow-Origin': ok ? origin : 'https://your-user.github.io',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
@@ -116,8 +116,8 @@ async function callOpenAI(provider, model, key, messages, system, signal) {
   const msgs = system ? [{ role: 'system', content: system }, ...messages] : messages;
   const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` };
   if (provider.id === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://mustafaramdan362985-prog.github.io';
-    headers['X-Title'] = 'Mostafa Agent';
+    headers['HTTP-Referer'] = 'https://your-user.github.io';
+    headers['X-Title'] = 'Pharos Agent';
   }
   const r = await fetch(`${provider.base}/chat/completions`, {
     method: 'POST',
@@ -246,7 +246,7 @@ async function handleRead(body, origin, env) {
   try {
     const r = await fetch(url, {
       signal: ac.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MostafaAgent/1.0)', 'Accept': 'text/html,application/xhtml+xml,text/plain' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PharosAgent/1.0)', 'Accept': 'text/html,application/xhtml+xml,text/plain' },
       redirect: 'follow',
     });
     clearTimeout(timer);
@@ -257,7 +257,7 @@ async function handleRead(body, origin, env) {
     const challenge = /just a moment|performing security verification|enable javascript and cookies|attention required/i;
     if (r.status >= 400 || challenge.test(out.text.slice(0, 400))) {
       try {
-        const jr = await fetch('https://r.jina.ai/' + url, { headers: { 'User-Agent': 'MostafaAgent/1.0' } });
+        const jr = await fetch('https://r.jina.ai/' + url, { headers: { 'User-Agent': 'PharosAgent/1.0' } });
         if (jr.ok) {
           const jt = await jr.text();
           if (jt && !challenge.test(jt.slice(0, 400))) out = { title: '', text: jt.replace(/^Title:[^\n]*\n/, '').trim() };
@@ -276,8 +276,8 @@ async function handleRead(body, origin, env) {
 
 async function handleJobs(env, origin, code) {
   if (!(await isOwner(code, env))) return json({ issues: [], error: 'الوظايف متاحة في الوضع الشخصي بس' }, 200, origin, env);
-  const repo = env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot';
-  const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MostafaAgent' };
+  const repo = env.JOBS_REPO || 'your-user/jobs-bot';
+  const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'PharosAgent' };
   if (env.GH_TOKEN) headers['Authorization'] = `Bearer ${env.GH_TOKEN}`;
   try {
     const r = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=5`, { headers });
@@ -307,7 +307,7 @@ async function handleJobs(env, origin, code) {
 /* ---------- /site : نشر صفحة على GitHub Pages ---------- */
 async function handleSite(body, env, origin) {
   if (!env.GH_TOKEN) return json({ error: 'مفيش صلاحية نشر (GH_TOKEN مش متسجل)' }, 503, origin, env);
-  const repo = env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites';
+  const repo = env.SITES_REPO || 'your-user/agent-sites';
   const slug = String(body.slug || '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   const html = String(body.html || '');
   if (!slug) return json({ error: 'اسم الموقع مطلوب (حروف انجليزية وأرقام)' }, 400, origin, env);
@@ -319,7 +319,7 @@ async function handleSite(body, env, origin) {
   const headers = {
     'Accept': 'application/vnd.github+json',
     'Authorization': `Bearer ${env.GH_TOKEN}`,
-    'User-Agent': 'MostafaAgent',
+    'User-Agent': 'PharosAgent',
     'Content-Type': 'application/json',
   };
   let sha;
@@ -329,7 +329,7 @@ async function handleSite(body, env, origin) {
     method: 'PUT',
     headers,
     body: JSON.stringify({
-      message: `نشر ${slug} من مساعد مصطفى`,
+      message: `نشر ${slug} من Pharos`,
       content: b64(html),
       ...(sha ? { sha } : {}),
     }),
@@ -445,7 +445,7 @@ async function handleSearch(body, origin, env) {
   // 3) أبحاث: Crossref (مجاني بدون مفتاح)
   if (results.length < 6) {
     try {
-      const r = await fetchT('https://api.crossref.org/works?rows=5&select=title,URL,container-title&query=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Tizian/1.0 (mailto:mustafaramdan362985@gmail.com)' } });
+      const r = await fetchT('https://api.crossref.org/works?rows=5&select=title,URL,container-title&query=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Tizian/1.0 (mailto:owner@example.com)' } });
       if (r.ok) {
         const d = await r.json();
         for (const it of ((d.message && d.message.items) || [])) {
@@ -459,7 +459,7 @@ async function handleSearch(body, origin, env) {
   // 3b) أبحاث: OpenAlex (مجاني بالكامل بدون مفتاح)
   if (results.length < 6) {
     try {
-      const r = await fetchT('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per_page=5&mailto=mustafaramdan362985@gmail.com');
+      const r = await fetchT('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per_page=5&mailto=owner@example.com');
       if (r.ok) {
         const d = await r.json();
         for (const w of (d.results || [])) {
@@ -553,7 +553,7 @@ async function handleVision(body, origin, env) {
   if (bytes > 12 * 1024 * 1024) return json({ error: 'الملف أكبر من 12 ميجا. جرب ملف أصغر.' }, 400, origin, env);
 
   const system = (typeof env.MEMORY_PROFILE === 'string' ? '# بروفايل المستخدم\n' + env.MEMORY_PROFILE + '\n\n' : '') +
-    'انت مساعد مصطفى. حلّل الملف المرفق بدقة، ورد بالعربي المصري، منظم ومختصر ومفيد.';
+    'انت Pharos. حلّل الملف المرفق بدقة، ورد بالعربي المصري، منظم ومختصر ومفيد.';
 
   const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
   const tried = [];
@@ -606,8 +606,8 @@ export default {
           github: Boolean(env.GH_TOKEN),
           memory: Boolean(env.MEMORY_PROFILE),
           gated: Boolean(env.ACCESS_CODE_HASH),
-          jobs_repo: env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot',
-          sites_repo: env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites',
+          jobs_repo: env.JOBS_REPO || 'your-user/jobs-bot',
+          sites_repo: env.SITES_REPO || 'your-user/agent-sites',
         }, 200, origin, env);
       }
       if (url.pathname === '/auth' && request.method === 'POST') {
