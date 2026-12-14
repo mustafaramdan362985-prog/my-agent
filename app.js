@@ -17,6 +17,8 @@ const statusEl = $('#status');
 let history = [];
 let jobsText = '';
 let busy = false;
+let code = localStorage.getItem('pharos_code') || '';
+let unlocked = false;
 
 init();
 
@@ -26,16 +28,44 @@ async function init() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  const jobs = await Promise.allSettled([loadJobs()]);
-  if (jobs[0].status === 'fulfilled') jobsText = jobs[0].value;
-  setStatus('جاهز');
+  if (code) {
+    try {
+      const r = await fetch(API + '/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const d = await r.json();
+      unlocked = Boolean(d.ok);
+    } catch (e) { unlocked = false; }
+  }
+  if (unlocked) {
+    const jobs = await Promise.allSettled([loadJobs()]);
+    if (jobs[0].status === 'fulfilled') jobsText = jobs[0].value;
+  }
+  applyMode();
+  setStatus(unlocked ? 'الوضع الشخصي' : 'وضع عام');
 }
 
 function setStatus(t) { statusEl.textContent = t; }
 
+function applyMode() {
+  const w = document.querySelector('#welcome p');
+  if (w) {
+    w.textContent = unlocked
+      ? 'Pharos — مساعدك الشخصي. فاكر شغلك وقواعدك، بيبحث ويقرا الصفحات وينفّذ كود ويولّد صور، ويجهّز مواقع وبوستات وملفات.'
+      : 'مساعد ذكي مجاني: بيبحث في الويب، يقرا الصفحات، ينفّذ كود، يولّد صور، ويكتب لك مواقع وبوستات. تقدر ترفع صورة أو PDF أو صوت وتخليه يحللها.';
+  }
+  const h = document.querySelector('#welcome h2');
+  if (h) h.textContent = unlocked ? 'أهلاً يا مصطفى 👋' : 'أهلاً بيك 👋';
+  const m = document.querySelector('#sheet-body');
+  if (m && !m.dataset.filled) {
+    m.textContent = unlocked
+      ? 'الوضع الشخصي مفتوح على الجهاز ده. المساعد شايف بروفايلك وقواعدك ووظايفك.'
+      : 'الوضع العام: مفيش أي بيانات شخصية. لو عايز تفتح وضعك الشخصي، اكتب كود الوصول تحت.';
+    m.dataset.filled = '1';
+  }
+}
+
 async function loadJobs() {
   try {
-    const r = await fetch(API + '/jobs');
+    const r = await fetch(API + '/jobs?code=' + encodeURIComponent(code));
     if (!r.ok) return '';
     const d = await r.json();
     if (!d.issues || !d.issues.length) return 'مفيش وظايف جديدة مسجلة دلوقتي.';
@@ -56,7 +86,10 @@ function systemPrompt(linkContext) {
     timeZone: 'Africa/Cairo', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   }).format(new Date());
 
-  return `انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. انت المساعد الشخصي بتاع مصطفى. بتفهم العامية المصرية كويس.
+  const identity = unlocked
+    ? 'انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده. انت المساعد الشخصي بتاع مصطفى، وبتفهم العامية المصرية كويس.'
+    : 'انت "Pharos": وكيل ذكي عام ومجاني، بيشتغل مهام كاملة لوحده (بحث، قراءة صفحات، تنفيذ كود، صور، مواقع). بتفهم العامية المصرية. متعرفش أي حاجة شخصية عن المستخدم ومتقولش إنك تعرفه.';
+  return `${identity}`
 
 # طريقة الشغل (إلزامية)
 0. قاعدة أساسية: أي طلب فيه بحث/معلومات حديثة/حساب/كود/قراءة صفحة/صورة، **لازم** تستخدم أداة الأول. ممنوع تجاوب من دماغك في الحالات دي. الأدوات بتشتغل في جولة وبعدين بتبعتلك النتيجة وتكتب الإجابة النهائية.
@@ -86,8 +119,7 @@ function systemPrompt(linkContext) {
 # النهاردة
 ${today}
 
-# آخر وظايف مسجلة
-${jobsText || '(مفيش بيانات)'}
+${unlocked ? '# آخر وظايف مسجلة\n' + (jobsText || '(مفيش بيانات)') : ''}
 
 # قدراتك
 - بحث ويب (SEARCH) وقراءة صفحات (READ) وتنفيذ كود (RUN) وتوليد صور (IMG).
@@ -126,11 +158,38 @@ $('#btn-new').addEventListener('click', () => {
   input.value = ''; setStatus('محادثة جديدة');
 });
 $('#btn-memory').addEventListener('click', () => {
-  $('#sheet-body').textContent =
-    'ذاكرتك محفوظة على السيرفر (مش في الصفحة) وبتتقرا مع كل رسالة.\n\n' +
-    'فيها: شغلك، مهاراتك الحقيقية، قواعدك (ممنوع فني/حكومي/فلوس)، وأماكن البحث.\n\n' +
-    'لو عايز تعدّل أي حاجة فيها، قول لمينستنكت وهو يعدّلها.';
+  $('#sheet-body').dataset.filled = '';
+  applyMode();
   $('#sheet').classList.remove('hidden');
+});
+
+$('#code-save').addEventListener('click', async () => {
+  const v = $('#code-input').value.trim();
+  const st = $('#code-status');
+  if (!v) { st.textContent = 'اكتب الكود الأول.'; return; }
+  st.textContent = 'بنتحقق…';
+  try {
+    const r = await fetch(API + '/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: v }) });
+    const d = await r.json();
+    if (d.ok) {
+      code = v; unlocked = true;
+      localStorage.setItem('pharos_code', v);
+      const jobs = await Promise.allSettled([loadJobs()]);
+      if (jobs[0].status === 'fulfilled') jobsText = jobs[0].value;
+      applyMode();
+      setStatus('الوضع الشخصي');
+      st.textContent = 'تم. الوضع الشخصي اتفتح على الجهاز ده.';
+    } else {
+      st.textContent = 'الكود غلط.';
+    }
+  } catch (e) { st.textContent = 'مش قادر أتحقق دلوقتي.'; }
+});
+
+$('#code-clear').addEventListener('click', () => {
+  code = ''; unlocked = false; jobsText = '';
+  localStorage.removeItem('pharos_code');
+  applyMode(); setStatus('وضع عام');
+  $('#code-status').textContent = 'اتقفل. رجعنا للوضع العام.';
 });
 $('#sheet-close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
 
@@ -282,7 +341,7 @@ function stripActions(reply) {
 async function callChat(messages, linkContext) {
   const r = await fetch(API + '/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, system: systemPrompt(linkContext) }),
+    body: JSON.stringify({ messages, system: systemPrompt(linkContext), code }),
   });
   const d = await r.json();
   if (!r.ok || !d.reply) throw new Error(d.error || 'مش قادر أرد دلوقتي، جرب تاني.');
