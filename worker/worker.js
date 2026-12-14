@@ -317,6 +317,99 @@ function b64(str) {
 }
 
 /* ---------- الراوتر ---------- */
+
+/* ---------- /search : بحث ويب مجاني (DuckDuckGo) ---------- */
+async function handleSearch(body, origin, env) {
+  const q = String(body.q || '').slice(0, 200);
+  if (!q) return json({ error: 'مفيش كلمة بحث' }, 400, origin, env);
+  const results = [];
+  const seen = new Set();
+  const dbg = [];
+  const push = (title, url, snippet) => {
+    if (!url || seen.has(url) || !title) return;
+    seen.add(url);
+    results.push({ title: String(title).slice(0, 160), url, snippet: String(snippet || '').slice(0, 200) });
+  };
+  // 1) بحث صفحات الويب (DuckDuckGo HTML)
+  try {
+    const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36';
+    for (const base of ['https://html.duckduckgo.com/html/?q=', 'https://lite.duckduckgo.com/lite/?q=']) {
+      if (results.length >= 5) break;
+      const r = await fetch(base + encodeURIComponent(q), { headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.8' } });
+      const html = await r.text();
+      dbg.push('ddg_status:' + r.status + ' len:' + html.length);
+      const re = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]{0,200}?)<\/a>/g;
+      let m;
+      while ((m = re.exec(html)) && results.length < 8) {
+        let u = m[1];
+        const um = u.match(/uddg=([^&]+)/);
+        if (um) u = decodeURIComponent(um[1]);
+        if (!/^https?:\/\//.test(u) || /duckduckgo\.com/.test(u)) continue;
+        const title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
+        if (title.length < 4) continue;
+        push(title, u, '');
+      }
+    }
+  } catch (e) {}
+  // 2) ويكيبيديا (عربي + انجليزي) كخطة بديلة
+  if (results.length < 3) {
+    for (const lang of ['ar', 'en']) {
+      try {
+        const r = await fetch('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srlimit=4&format=json&srsearch=' + encodeURIComponent(q), { headers: { 'User-Agent': 'MostafaAgent/1.0 (personal assistant)' } });
+        dbg.push('wiki_' + lang + ':' + r.status);
+        const d = await r.json();
+        for (const it of ((d.query && d.query.search) || [])) {
+          push(it.title, 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(it.title.replace(/ /g, '_')), (it.snippet || '').replace(/<[^>]+>/g, ''));
+        }
+      } catch (e) { dbg.push('wiki_err:' + e.message); }
+    }
+  }
+  return json({ dbg, q, count: results.length, results: results.slice(0, 8), note: results.length ? '' : 'مفيش نتايج، جرب صياغة تانية' }, 200, origin, env);
+}
+
+/* ---------- /run : تنفيذ كود (Judge0 مجاني) ---------- */
+const LANGS = { python: 71, javascript: 63, node: 63, cpp: 54, 'c++': 54, java: 62, bash: 46 };
+async function handleRun(body, origin, env) {
+  const code = String(body.code || '').slice(0, 20000);
+  const lang = String(body.lang || 'python').toLowerCase();
+  const id = LANGS[lang] || 71;
+  if (!code.trim()) return json({ error: 'مفيش كود' }, 400, origin, env);
+  try {
+    const r = await fetch('https://ce.judge0.com/submissions?base64_encoded=false&wait=true', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source_code: code, language_id: id, stdin: String(body.stdin || '') }),
+    });
+    const d = await r.json();
+    return json({
+      status: (d.status && d.status.description) || 'unknown',
+      stdout: (d.stdout || '').slice(0, 4000),
+      stderr: (d.stderr || d.compile_output || '').slice(0, 2000),
+    }, 200, origin, env);
+  } catch (e) {
+    return json({ error: 'التنفيذ فشل: ' + (e.message || e) }, 502, origin, env);
+  }
+}
+
+/* ---------- /img : توليد صورة (Pollinations مجاني) ---------- */
+async function handleImg(url, origin, env) {
+  const prompt = url.searchParams.get('prompt') || '';
+  if (!prompt) return json({ error: 'مفيش وصف للصورة' }, 400, origin, env);
+  const w = url.searchParams.get('w') || '1024';
+  const h = url.searchParams.get('h') || '1024';
+  const target = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=' + w + '&height=' + h + '&nologo=true';
+  try {
+    const r = await fetch(target);
+    if (!r.ok) return json({ error: 'توليد الصورة فشل ' + r.status }, 502, origin, env);
+    return new Response(r.body, {
+      status: 200,
+      headers: { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'public, max-age=3600', ...cors(origin, env) },
+    });
+  } catch (e) {
+    return json({ error: 'توليد الصورة فشل: ' + (e.message || e) }, 502, origin, env);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -343,6 +436,9 @@ export default {
       if (url.pathname === '/read' && request.method === 'POST') return handleRead(await request.json(), origin, env);
       if (url.pathname === '/jobs' && request.method === 'GET') return handleJobs(env, origin);
       if (url.pathname === '/site' && request.method === 'POST') return handleSite(await request.json(), env, origin);
+      if (url.pathname === '/search' && request.method === 'POST') return handleSearch(await request.json(), origin, env);
+      if (url.pathname === '/run' && request.method === 'POST') return handleRun(await request.json(), origin, env);
+      if (url.pathname === '/img' && request.method === 'GET') return handleImg(url, origin, env);
       return json({ error: 'مش موجود' }, 404, origin, env);
     } catch (e) {
       return json({ error: 'خطأ داخلي: ' + (e.message || String(e)) }, 500, origin, env);
