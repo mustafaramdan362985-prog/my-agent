@@ -117,9 +117,10 @@ async function readUrl(url) {
       body: JSON.stringify({ url }),
     });
     const d = await r.json();
-    if (!d.text) return null;
+    if (d.error) return `[فشل فتح ${url}] ${d.error}`;
+    if (!d.text) return `[فشل فتح ${url}] الصفحة رجعت فاضية.`;
     return `[${url}] ${d.title ? d.title + ' — ' : ''}\n${d.text.slice(0, 9000)}`;
-  } catch (e) { return null; }
+  } catch (e) { return `[فشل فتح ${url}] ${e.message}`; }
 }
 
 async function callChat(messages, linkContext) {
