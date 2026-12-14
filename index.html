@@ -1,37 +1,103 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pharos</title>
-<meta http-equiv="refresh" content="1;url=https://mustafaramdan362985-prog.github.io/pharos/">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1014">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مساعدي">
+<title>Pharos — مساعدك الشخصي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css?v=1797275777">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
 <script>
-/* Pharos moved. نمسح أي Service Worker وكاش قديم وبعدين نحوّل على العنوان الجديد */
-(async function () {
-  try {
-    if ('serviceWorker' in navigator) {
-      var regs = await navigator.serviceWorker.getRegistrations();
-      for (var i = 0; i < regs.length; i++) { await regs[i].unregister(); }
-    }
-    if (window.caches) {
-      var keys = await caches.keys();
-      for (var j = 0; j < keys.length; j++) { await caches.delete(keys[j]); }
-    }
-  } catch (e) {}
-  location.replace('https://mustafaramdan362985-prog.github.io/pharos/');
-})();
+/* قبل أي حاجة: امسح أي Service Worker قديم متسجّل من مسار تاني */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function (rs) {
+    rs.forEach(function (r) {
+      var u = (r.active || r.waiting || r.installing || {}).scriptURL || '';
+      if (u && !u.endsWith('/pharos/sw.js')) r.unregister();
+    });
+  }).catch(function () {});
+  if (window.caches) caches.keys().then(function (ks) {
+    ks.forEach(function (k) { if (!k.startsWith('pharos-v8')) caches.delete(k); });
+  }).catch(function () {});
+}
 </script>
-<style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1014;color:#e8ecf2;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
-a{color:#7cc4ff}
-.box{text-align:center;padding:24px}
-</style>
 </head>
 <body>
-<div class="box">
-  <h1 style="font-size:20px;margin:0 0 10px">Pharos</h1>
-  <p style="margin:0 0 12px;opacity:.8">بننقلك على العنوان الجديد…</p>
-  <p style="margin:0"><a href="https://mustafaramdan362985-prog.github.io/pharos/">اضغط هنا لو مفتحش لوحده</a></p>
+<header class="top">
+  <div class="brand">
+    <div class="logo">م</div>
+    <div>
+      <h1>Pharos</h1>
+      <p id="status">جاهز</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-memory" class="ghost" title="الذاكرة">🧠</button>
+    <button id="btn-new" class="ghost" title="محادثة جديدة">＋</button>
+  </div>
+</header>
+
+<main id="chat" class="chat">
+  <div class="welcome" id="welcome">
+    <h2>أهلاً بيك 👋</h2>
+    <p>Pharos — مساعدك الشخصي. فاكر شغلك وقواعدك، بيبحث ويقرا الصفحات وينفّذ كود ويولّد صور، ويجهّز مواقع وبوستات وملفات.</p>
+  </div>
+</main>
+
+<div class="composer">
+  <div id="filechip" class="filechip hidden"><span id="filechip-name"></span><button type="button" id="filechip-x">✕</button></div>
+  <div id="typing" class="typing hidden"><span></span><span></span><span></span> <em id="typing-text">بيفكر…</em></div>
+  <form id="form">
+    <button type="button" id="attach" title="ارفع صورة/PDF/صوت/فيديو">📎</button>
+    <input type="file" id="file" accept="image/*,application/pdf,audio/*,video/*,.pdf" hidden>
+    <textarea id="input" rows="1" placeholder="اكتب رسالتك… أو ارفع ملف" autocomplete="off"></textarea>
+    <button id="send" type="submit" title="ابعت">➤</button>
+  </form>
+  <p class="hint">Enter يبعت • Shift+Enter سطر جديد</p>
 </div>
+
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-card">
+    <h3>🧠 ذاكرة المساعد</h3>
+    <p class="muted">الذاكرة محفوظة على السيرفر وبتتقرا مع كل رسالة.</p>
+    <pre id="sheet-body">…</pre>
+    <div class="code-row">
+      <input id="code-input" type="text" placeholder="كود الوصول (الوضع الشخصي)" autocomplete="off" dir="ltr">
+      <button id="code-save" class="ghost">افتح</button>
+      <button id="code-clear" class="ghost">اقفل</button>
+    </div>
+    <p id="code-status" class="muted"></p>
+    <hr style="border:0;border-top:1px solid #242b39;margin:12px 0">
+    <p class="muted">مفتاحك الخاص (اختياري): مفتاح مجاني من Gemini أو Groq أو OpenRouter لاستخدام أكتر. بيتخزن في متصفحك بس.</p>
+    <div class="code-row">
+      <select id="byok-provider">
+        <option value="gemini">Gemini (AI Studio)</option>
+        <option value="groq">Groq</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="mistral">Mistral</option>
+      </select>
+      <input id="byok-key" type="text" placeholder="API key" autocomplete="off" dir="ltr">
+    </div>
+    <div class="code-row">
+      <button id="byok-save" class="ghost">احفظ المفتاح</button>
+      <button id="byok-clear" class="ghost">امسحه</button>
+      <span id="byok-status" class="muted"></span>
+    </div>
+    <button id="sheet-close" class="ghost">تمام</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" defer></script>
+<script src="app.js?v=1797275777"></script>
 </body>
 </html>
