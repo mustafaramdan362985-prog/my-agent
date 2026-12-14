@@ -54,6 +54,22 @@ function applyMode() {
   }
   const h = document.querySelector('#welcome h2');
   if (h) h.textContent = unlocked ? 'أهلاً يا مصطفى 👋' : 'أهلاً بيك 👋';
+
+  const chips = document.querySelector('.chips');
+  if (chips) {
+    const items = unlocked
+      ? [['إيه الوظايف الجديدة اللي نزلت؟', 'وظايف جديدة'], ['اكتب لي بوست لينكد إن عن إني بدور على شغل ميكاترونكس', 'بوست لينكد إن'], ['اعمل لي موقع شخصي بسيط باسمي', 'اعمل موقع'], ['راجع الـ CV بتاعي وقولي إيه اللي ينقصه', 'راجع الـ CV']]
+      : [['ابحث لي عن آخر أخبار الذكاء الاصطناعي', 'ابحث في الويب'], ['اعمل لي موقع صفحة شخصية بسيطة', 'اعمل موقع'], ['احسب لي متوسط أول 20 رقم فيبوناتشي بكود', 'نفّذ كود'], ['اكتب لي بوست احترافي عن التعلّم الذاتي', 'اكتب بوست']];
+    chips.innerHTML = '';
+    items.forEach(([q, label]) => {
+      const b = document.createElement('button');
+      b.className = 'chip';
+      b.dataset.q = q;
+      b.textContent = label;
+      b.addEventListener('click', () => { input.value = q; send(); });
+      chips.appendChild(b);
+    });
+  }
   const m = document.querySelector('#sheet-body');
   if (m && !m.dataset.filled) {
     m.textContent = unlocked
