@@ -143,10 +143,33 @@ async function callOpenAI(provider, model, key, messages, system, signal) {
   return out.trim();
 }
 
+
+/* ---------- التحقق من كود الوصول (وضع شخصي) ---------- */
+async function sha256hex(txt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function isOwner(code, env) {
+  if (!env.ACCESS_CODE_HASH || !code) return false;
+  try { return (await sha256hex(String(code))) === String(env.ACCESS_CODE_HASH).toLowerCase(); } catch (e) { return false; }
+}
+
+/* حد يومي تقريبي لكل IP (بيتحسب جوّه نفس نسخة الـWorker) */
+const daily = new Map();
+function dailyLimited(ip, max) {
+  const day = new Date().toISOString().slice(0, 10);
+  const rec = daily.get(ip);
+  if (!rec || rec.day !== day) { daily.set(ip, { day, n: 1 }); return false; }
+  rec.n++;
+  if (daily.size > 5000) daily.clear();
+  return rec.n > max;
+}
+
 /* ---------- /chat ---------- */
 async function handleChat(body, env, origin) {
   const messages = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
-  const memory = typeof env.MEMORY_PROFILE === 'string' ? env.MEMORY_PROFILE : '';
+  const owner = await isOwner(body.code, env);
+  const memory = owner && typeof env.MEMORY_PROFILE === 'string' ? env.MEMORY_PROFILE : '';
   const base = typeof body.system === 'string' ? body.system.slice(0, 20000) : '';
   const system = (memory ? '# بروفايل المستخدم وقواعده (سري، على السيرفر)\n' + memory + '\n\n' : '') + base;
   if (!messages.length) return json({ error: 'مفيش رسايل' }, 400, origin, env);
@@ -242,7 +265,8 @@ async function handleRead(body, origin, env) {
   }
 }
 
-async function handleJobs(env, origin) {
+async function handleJobs(env, origin, code) {
+  if (!(await isOwner(code, env))) return json({ issues: [], error: 'الوظايف متاحة في الوضع الشخصي بس' }, 200, origin, env);
   const repo = env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot';
   const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MostafaAgent' };
   if (env.GH_TOKEN) headers['Authorization'] = `Bearer ${env.GH_TOKEN}`;
@@ -321,52 +345,147 @@ function b64(str) {
 /* ---------- الراوتر ---------- */
 
 /* ---------- /search : بحث ويب مجاني (DuckDuckGo) ---------- */
+async function fetchT(url, opts, ms) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms || 7000);
+  try {
+    const r = await fetch(url, { ...(opts || {}), signal: ac.signal });
+    clearTimeout(t);
+    return r;
+  } catch (e) { clearTimeout(t); throw e; }
+}
+
 async function handleSearch(body, origin, env) {
   const q = String(body.q || '').slice(0, 200);
   if (!q) return json({ error: 'مفيش كلمة بحث' }, 400, origin, env);
   const results = [];
   const seen = new Set();
-  const dbg = [];
-  const push = (title, url, snippet) => {
+  const push = (title, url, snippet, source) => {
     if (!url || seen.has(url) || !title) return;
     seen.add(url);
-    results.push({ title: String(title).slice(0, 160), url, snippet: String(snippet || '').slice(0, 200) });
+    results.push({ title: String(title).slice(0, 160), url, snippet: String(snippet || '').slice(0, 220), source: source || '' });
   };
-  // 1) بحث صفحات الويب (DuckDuckGo HTML)
-  try {
-    const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36';
-    for (const base of ['https://html.duckduckgo.com/html/?q=', 'https://lite.duckduckgo.com/lite/?q=']) {
-      if (results.length >= 5) break;
-      const r = await fetch(base + encodeURIComponent(q), { headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.8' } });
-      const html = await r.text();
-      dbg.push('ddg_status:' + r.status + ' len:' + html.length);
-      const re = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]{0,200}?)<\/a>/g;
-      let m;
-      while ((m = re.exec(html)) && results.length < 8) {
-        let u = m[1];
-        const um = u.match(/uddg=([^&]+)/);
-        if (um) u = decodeURIComponent(um[1]);
-        if (!/^https?:\/\//.test(u) || /duckduckgo\.com/.test(u)) continue;
-        const title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
-        if (title.length < 4) continue;
-        push(title, u, '');
+
+  // 1) Google Programmable Search (لو المفتاح متسجل)
+  if (env.GOOGLE_CSE_KEY && env.GOOGLE_CSE_CX) {
+    try {
+      const u = 'https://www.googleapis.com/customsearch/v1?key=' + env.GOOGLE_CSE_KEY + '&cx=' + env.GOOGLE_CSE_CX + '&num=8&q=' + encodeURIComponent(q);
+      const r = await fetchT(u);
+      if (r.ok) {
+        const d = await r.json();
+        for (const it of (d.items || [])) push(it.title, it.link, it.snippet, 'google');
       }
-    }
-  } catch (e) {}
-  // 2) ويكيبيديا (عربي + انجليزي) كخطة بديلة
+    } catch (e) {}
+  }
+
+  // 2) بحث ويب عام (DuckDuckGo HTML)
+  if (results.length < 5) {
+    try {
+      const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36';
+      for (const base of ['https://html.duckduckgo.com/html/?q=', 'https://lite.duckduckgo.com/lite/?q=']) {
+        if (results.length >= 5) break;
+        const r = await fetchT(base + encodeURIComponent(q), { headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.8' } });
+        const html = await r.text();
+        const re = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]{0,200}?)<\/a>/g;
+        let m;
+        while ((m = re.exec(html)) && results.length < 8) {
+          let u = m[1];
+          const um = u.match(/uddg=([^&]+)/);
+          if (um) u = decodeURIComponent(um[1]);
+          if (!/^https?:\/\//.test(u) || /duckduckgo\.com/.test(u)) continue;
+          const title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
+          if (title.length < 4) continue;
+          push(title, u, '', 'web');
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2b) Mojeek (بحث ويب مستقل، مجاني بدون مفتاح)
+  if (results.length < 6) {
+    try {
+      const r = await fetchT('https://www.mojeek.com/search?q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36' } });
+      if (r.ok) {
+        const html = await r.text();
+        const re = /<a[^>]+class="ob"[^>]+href="([^"]+)"[^>]*>([\s\S]{0,200}?)<\/a>/g;
+        let m;
+        while ((m = re.exec(html)) && results.length < 10) {
+          const title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
+          if (title.length > 4) push(title, m[1], '', 'mojeek');
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2c) يوتيوب: فيديوهات من صفحة البحث العامة
+  if (String(body.videos) === '1') {
+    try {
+      const r = await fetchT('https://www.youtube.com/results?search_query=' + encodeURIComponent(q.replace(/يوتيوب|youtube/gi, '').trim()), { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36', 'Accept-Language': 'ar,en;q=0.8' } });
+      if (r.ok) {
+        const html = await r.text();
+        const re = /"videoId":"([\w-]{11})"[\s\S]{0,400}?"title":\{"runs":\[\{"text":"([^"]{3,120})"/g;
+        let m, n = 0;
+        while ((m = re.exec(html)) && n < 4) {
+          push(m[2], 'https://www.youtube.com/watch?v=' + m[1], '', 'youtube');
+          n++;
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 3) أبحاث: Crossref (مجاني بدون مفتاح)
+  if (results.length < 6) {
+    try {
+      const r = await fetchT('https://api.crossref.org/works?rows=5&select=title,URL,container-title&query=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Tizian/1.0 (mailto:mustafaramdan362985@gmail.com)' } });
+      if (r.ok) {
+        const d = await r.json();
+        for (const it of ((d.message && d.message.items) || [])) {
+          const t = (it.title || [''])[0];
+          push(t, it.URL, (it['container-title'] || [''])[0] || '', 'crossref');
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 3b) أبحاث: OpenAlex (مجاني بالكامل بدون مفتاح)
+  if (results.length < 6) {
+    try {
+      const r = await fetchT('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per_page=5&mailto=mustafaramdan362985@gmail.com');
+      if (r.ok) {
+        const d = await r.json();
+        for (const w of (d.results || [])) {
+          const url = (w.primary_location && w.primary_location.landing_page_url) || w.doi || ('https://openalex.org/' + (w.id || '').split('/').pop());
+          push(w.title || '', url, (w.abstract_inverted_index ? '' : ''), 'openalex');
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 4) أبحاث: Semantic Scholar
+  if (results.length < 7) {
+    try {
+      const r = await fetchT('https://api.semanticscholar.org/graph/v1/paper/search?limit=5&fields=title,url,abstract,year&query=' + encodeURIComponent(q));
+      if (r.ok) {
+        const d = await r.json();
+        for (const pp of (d.data || [])) push(pp.title || '', pp.url, (pp.abstract || '').slice(0, 200), 'semantic');
+      }
+    } catch (e) {}
+  }
+
+  // 5) ويكيبيديا آخر حل
   if (results.length < 3) {
     for (const lang of ['ar', 'en']) {
       try {
-        const r = await fetch('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srlimit=4&format=json&srsearch=' + encodeURIComponent(q), { headers: { 'User-Agent': 'MostafaAgent/1.0 (personal assistant)' } });
-        dbg.push('wiki_' + lang + ':' + r.status);
+        const r = await fetchT('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srlimit=4&format=json&srsearch=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Tizian/1.0 (personal assistant)' } });
         const d = await r.json();
         for (const it of ((d.query && d.query.search) || [])) {
-          push(it.title, 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(it.title.replace(/ /g, '_')), (it.snippet || '').replace(/<[^>]+>/g, ''));
+          push(it.title, 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(it.title.replace(/ /g, '_')), (it.snippet || '').replace(/<[^>]+>/g, ''), 'wikipedia');
         }
-      } catch (e) { dbg.push('wiki_err:' + e.message); }
+      } catch (e) {}
     }
   }
-  return json({ dbg, q, count: results.length, results: results.slice(0, 8), note: results.length ? '' : 'مفيش نتايج، جرب صياغة تانية' }, 200, origin, env);
+
+  return json({ q, count: results.length, results: results.slice(0, 10), note: results.length ? '' : 'مفيش نتايج، جرب صياغة تانية' }, 200, origin, env);
 }
 
 /* ---------- /run : تنفيذ كود (Judge0 مجاني) ---------- */
@@ -477,13 +596,21 @@ export default {
           providers: PROVIDERS.map(p => ({ id: p.id, ready: Boolean(env[p.keyEnv]), models: p.models })),
           github: Boolean(env.GH_TOKEN),
           memory: Boolean(env.MEMORY_PROFILE),
+          gated: Boolean(env.ACCESS_CODE_HASH),
           jobs_repo: env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot',
           sites_repo: env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites',
         }, 200, origin, env);
       }
-      if (url.pathname === '/chat' && request.method === 'POST') return handleChat(await request.json(), env, origin);
+      if (url.pathname === '/auth' && request.method === 'POST') {
+        const b = await request.json();
+        return json({ ok: await isOwner(b.code, env) }, 200, origin, env);
+      }
+      if (url.pathname === '/chat' && request.method === 'POST') {
+        if (dailyLimited(ip, 80)) return json({ error: 'وصلت لحد الرسايل اليومي على الشبكة دي. جرب بكرة.' }, 429, origin, env);
+        return handleChat(await request.json(), env, origin);
+      }
       if (url.pathname === '/read' && request.method === 'POST') return handleRead(await request.json(), origin, env);
-      if (url.pathname === '/jobs' && request.method === 'GET') return handleJobs(env, origin);
+      if (url.pathname === '/jobs' && request.method === 'GET') return handleJobs(env, origin, url.searchParams.get('code'));
       if (url.pathname === '/site' && request.method === 'POST') return handleSite(await request.json(), env, origin);
       if (url.pathname === '/search' && request.method === 'POST') return handleSearch(await request.json(), origin, env);
       if (url.pathname === '/run' && request.method === 'POST') return handleRun(await request.json(), origin, env);
