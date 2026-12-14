@@ -1,8 +1,8 @@
-/* مساعد مصطفى — وكيل ذكي (Agent) على GitHub Pages
+/* Pharos — وكيل ذكي (Agent) على GitHub Pages
    كل المفاتيح والذاكرة على السيرفر (Cloudflare Worker). الصفحة دي مفيهاش أي سر. */
 
 const API = window.AGENT_API || 'https://mostafa-agent.mustafaramdan362985.workers.dev';
-const LS_HIST = 'mostafa_agent_hist_v3';
+const LS_HIST = 'pharos_hist_v1';
 const MAX_STEPS = 6;
 
 const $ = (s) => document.querySelector(s);
@@ -55,7 +55,7 @@ function applyMode() {
       : 'مساعد ذكي مجاني: بحث ويب، قراءة صفحات، تنفيذ كود، توليد صور، وكتابة مواقع وبوستات. تقدر ترفع صورة أو PDF أو صوت وتحلله — ولو عايز استخدام أكتر، حط مفتاحك المجاني من الإعدادات 🧠.';
   }
   const h = document.querySelector('#welcome h2');
-  if (h) h.textContent = unlocked ? 'أهلاً يا مصطفى 👋' : 'أهلاً بيك 👋';
+  if (h) h.textContent = 'أهلاً بيك 👋';
 
   const chips = document.querySelector('.chips');
   if (chips) {
@@ -105,7 +105,7 @@ function systemPrompt(linkContext) {
   }).format(new Date());
 
   const identity = unlocked
-    ? 'انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده. انت المساعد الشخصي بتاع مصطفى، وبتفهم العامية المصرية كويس.'
+    ? 'انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده. ده الوضع الشخصي لصاحب الحساب، وبتفهم العامية المصرية كويس.'
     : 'انت "Pharos": وكيل ذكي عام ومجاني، بيشتغل مهام كاملة لوحده (بحث، قراءة صفحات، تنفيذ كود، صور، مواقع). بتفهم العامية المصرية. متعرفش أي حاجة شخصية عن المستخدم ومتقولش إنك تعرفه.';
   return `${identity}`
 
