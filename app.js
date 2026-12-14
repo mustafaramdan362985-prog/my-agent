@@ -56,7 +56,7 @@ function systemPrompt(linkContext) {
     timeZone: 'Africa/Cairo', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   }).format(new Date());
 
-  return `انت "مساعد مصطفى": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. بتفهم العامية المصرية كويس.
+  return `انت "Tizian": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. انت المساعد الشخصي بتاع مصطفى. بتفهم العامية المصرية كويس.
 
 # طريقة الشغل (إلزامية)
 0. قاعدة أساسية: أي طلب فيه بحث/معلومات حديثة/حساب/كود/قراءة صفحة/صورة، **لازم** تستخدم أداة الأول. ممنوع تجاوب من دماغك في الحالات دي. الأدوات بتشتغل في جولة وبعدين بتبعتلك النتيجة وتكتب الإجابة النهائية.
@@ -81,7 +81,7 @@ function systemPrompt(linkContext) {
 # شكل الإجابة النهائية
 - سطر افتتاحي قصير، بعدين عناوين صغيرة أو نقاط مرقمة، وبعدين خطوة عملية واحدة في الآخر.
 - ردودك تكون كاملة ومفيدة، مش سطر واحد. استخدم **عريض** للنقاط المهمة.
-- ممنوع كلمة "بوت". قول "مساعدك" أو "الموقع".
+- اسمك Tizian. ممنوع كلمة "بوت". لو لازم تشير لنفسك قول "Tizian" أو "مساعدك".
 
 # النهاردة
 ${today}
@@ -173,6 +173,85 @@ function toolImg(prompt) {
   return { url, text: `[توليد صورة] اتولدت صورة عن: ${prompt}\nرابط الصورة: ${url}` };
 }
 
+/* ---------- الملفات ---------- */
+let pendingFile = null;
+
+$('#attach').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  if (f.size > 12 * 1024 * 1024) { alert('الملف أكبر من 12 ميجا. جرب ملف أصغر.'); return; }
+  pendingFile = f;
+  $('#filechip-name').textContent = f.name + ' · ' + Math.round(f.size / 1024) + 'KB';
+  $('#filechip').classList.remove('hidden');
+});
+$('#filechip-x').addEventListener('click', () => {
+  pendingFile = null; $('#file').value = ''; $('#filechip').classList.add('hidden');
+});
+
+function readAsBase64(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(',')[1] || '');
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+}
+
+async function analyzeFile(file, prompt) {
+  const data = await readAsBase64(file);
+  const r = await fetch(API + '/vision', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mime: file.type || 'application/octet-stream', data, prompt }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.reply) throw new Error(d.error || 'مش قادر أقرا الملف');
+  return d;
+}
+
+/* ---------- تصدير ملفات ---------- */
+function exportPdf(content) {
+  const w = window.open('', '_blank');
+  if (!w) return;
+  w.document.write('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>Tizian</title>' +
+    '<style>body{font-family:Cairo,system-ui,sans-serif;padding:34px;line-height:1.95;color:#111;max-width:800px;margin:auto}' +
+    'pre{background:#f5f5f5;padding:12px;border-radius:8px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:12px}' +
+    'h1,h2,h3{margin:16px 0 6px} ul,ol{margin:8px 22px 8px 0} a{color:#1a56db}</style></head><body>' +
+    md(content) + '</body></html>');
+  w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 600);
+}
+
+function parseTable(txt) {
+  const lines = String(txt).split('
+').filter(l => /^\s*\|/.test(l));
+  if (lines.length < 2) return null;
+  return lines.filter(l => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
+}
+
+function exportExcel(content) {
+  if (typeof XLSX === 'undefined') { alert('مكتبة Excel لسه بتحمّل، جرب تاني.'); return; }
+  const rows = parseTable(content) || String(content).split('
+').filter(l => l.trim()).map(l => [l.replace(/^[#*\-\s]+/, '').trim()]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Tizian');
+  XLSX.writeFile(wb, 'tizian.xlsx');
+}
+
+function exportPpt(content) {
+  if (typeof PptxGenJS === 'undefined') { alert('مكتبة PowerPoint لسه بتحمّل، جرب تاني.'); return; }
+  const pptx = new PptxGenJS();
+  const blocks = String(content).split(/
+(?=#{1,3}\s)/).map(b => b.replace(/^#{1,3}\s*/, '').trim()).filter(Boolean);
+  const slides = blocks.length > 1 ? blocks : (String(content).match(/[\s\S]{1,700}/g) || [content]);
+  slides.forEach((b) => {
+    const s = pptx.addSlide();
+    s.addText('Tizian', { x: 0.3, y: 0.15, w: 3, h: 0.4, fontSize: 11, color: '888888' });
+    s.addText(b.replace(/\*\*/g, '').replace(/`/g, '').slice(0, 1300), { x: 0.4, y: 0.7, w: 9.2, h: 5, fontSize: 15, rtlMode: true, valign: 'top' });
+  });
+  pptx.writeFile({ fileName: 'tizian.pptx' });
+}
+
 /* ---------- حلقة الوكيل ---------- */
 function parseActions(reply) {
   const acts = [];
@@ -217,6 +296,17 @@ async function send() {
   showTyping('بيفكر…');
 
   try {
+    if (pendingFile) {
+      showTyping('بقرا الملف…');
+      const f = pendingFile;
+      pendingFile = null; $('#file').value = ''; $('#filechip').classList.add('hidden');
+      const out = await analyzeFile(f, text || 'لخّص الملف واستخرج أهم المعلومات');
+      history.push({ role: 'assistant', content: out.reply, provider: out.provider, model: out.model,
+        steps: [{ label: 'ملف: ' + f.name, detail: f.type || '' }] });
+      hideTyping(); busy = false; sendBtn.disabled = false;
+      saveHistory(); renderAll();
+      return;
+    }
     let linkContext = '';
     const urls = [...new Set((text.match(/https?:\/\/[^\s)»"'<>]+/g) || []))].slice(0, 2);
     for (const u of urls) {
@@ -338,6 +428,16 @@ function renderMsg(m) {
     cp.textContent = 'نسخ';
     cp.onclick = () => { navigator.clipboard.writeText(m.content); cp.textContent = 'تم النسخ ✓'; };
     meta.appendChild(cp);
+
+    const mk = (label, fn) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = () => fn(m.content);
+      meta.appendChild(b);
+    };
+    mk('PDF', exportPdf);
+    mk('Excel', exportExcel);
+    mk('PPT', exportPpt);
   }
   col.appendChild(meta);
 
