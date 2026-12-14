@@ -56,7 +56,7 @@ function systemPrompt(linkContext) {
     timeZone: 'Africa/Cairo', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   }).format(new Date());
 
-  return `انت "Tizian": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. انت المساعد الشخصي بتاع مصطفى. بتفهم العامية المصرية كويس.
+  return `انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. انت المساعد الشخصي بتاع مصطفى. بتفهم العامية المصرية كويس.
 
 # طريقة الشغل (إلزامية)
 0. قاعدة أساسية: أي طلب فيه بحث/معلومات حديثة/حساب/كود/قراءة صفحة/صورة، **لازم** تستخدم أداة الأول. ممنوع تجاوب من دماغك في الحالات دي. الأدوات بتشتغل في جولة وبعدين بتبعتلك النتيجة وتكتب الإجابة النهائية.
@@ -81,7 +81,7 @@ function systemPrompt(linkContext) {
 # شكل الإجابة النهائية
 - سطر افتتاحي قصير، بعدين عناوين صغيرة أو نقاط مرقمة، وبعدين خطوة عملية واحدة في الآخر.
 - ردودك تكون كاملة ومفيدة، مش سطر واحد. استخدم **عريض** للنقاط المهمة.
-- اسمك Tizian. ممنوع كلمة "بوت". لو لازم تشير لنفسك قول "Tizian" أو "مساعدك".
+- اسمك Pharos (فاروس، منارة الإسكندرية). ممنوع كلمة "بوت". لو لازم تشير لنفسك قول "Pharos" أو "مساعدك".
 
 # النهاردة
 ${today}
@@ -217,7 +217,7 @@ async function analyzeFile(file, prompt) {
 function exportPdf(content) {
   const w = window.open('', '_blank');
   if (!w) return;
-  w.document.write('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>Tizian</title>' +
+  w.document.write('<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>Pharos</title>' +
     '<style>body{font-family:Cairo,system-ui,sans-serif;padding:34px;line-height:1.95;color:#111;max-width:800px;margin:auto}' +
     'pre{background:#f5f5f5;padding:12px;border-radius:8px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:12px}' +
     'h1,h2,h3{margin:16px 0 6px} ul,ol{margin:8px 22px 8px 0} a{color:#1a56db}</style></head><body>' +
@@ -238,8 +238,8 @@ function exportExcel(content) {
   const rows = parseTable(content) || String(content).split('
 ').filter(l => l.trim()).map(l => [l.replace(/^[#*\-\s]+/, '').trim()]);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Tizian');
-  XLSX.writeFile(wb, 'tizian.xlsx');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Pharos');
+  XLSX.writeFile(wb, 'pharos.xlsx');
 }
 
 function exportPpt(content) {
@@ -250,10 +250,10 @@ function exportPpt(content) {
   const slides = blocks.length > 1 ? blocks : (String(content).match(/[\s\S]{1,700}/g) || [content]);
   slides.forEach((b) => {
     const s = pptx.addSlide();
-    s.addText('Tizian', { x: 0.3, y: 0.15, w: 3, h: 0.4, fontSize: 11, color: '888888' });
+    s.addText('Pharos', { x: 0.3, y: 0.15, w: 3, h: 0.4, fontSize: 11, color: '888888' });
     s.addText(b.replace(/\*\*/g, '').replace(/`/g, '').slice(0, 1300), { x: 0.4, y: 0.7, w: 9.2, h: 5, fontSize: 15, rtlMode: true, valign: 'top' });
   });
-  pptx.writeFile({ fileName: 'tizian.pptx' });
+  pptx.writeFile({ fileName: 'pharos.pptx' });
 }
 
 /* ---------- حلقة الوكيل ---------- */
