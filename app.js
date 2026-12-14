@@ -1,6 +1,20 @@
 /* Pharos — وكيل ذكي (Agent) على GitHub Pages
    كل المفاتيح والذاكرة على السيرفر (Cloudflare Worker). الصفحة دي مفيهاش أي سر. */
 
+/* أي خطأ غير متوقع يظهر على الشاشة بدل ما يسيب الصفحة ساكتة */
+window.addEventListener('error', function (e) {
+  try {
+    var box = document.querySelector('#errbar');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'errbar';
+      box.style.cssText = 'position:fixed;bottom:64px;left:8px;right:8px;z-index:99;background:#3b1116;color:#ffb3bd;border:1px solid #7a2230;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.6;direction:rtl';
+      document.body.appendChild(box);
+    }
+    box.textContent = '⚠️ مشكلة في الصفحة: ' + (e.message || 'خطأ غير معروف') + ' — اعمل تحديث للصفحة.';
+  } catch (_) {}
+});
+
 const API = window.AGENT_API || 'https://mostafa-agent.mustafaramdan362985.workers.dev';
 const LS_HIST = 'pharos_hist_v1';
 const MAX_STEPS = 6;
@@ -28,6 +42,16 @@ async function init() {
   loadHistory();
   renderAll();
   if ('serviceWorker' in navigator) {
+    // تنضيف أي Service Worker قديم متسجّل من مسار أو نسخة قديمة
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const r of regs) {
+        const u = (r.active || r.waiting || r.installing || {}).scriptURL || '';
+        if (u && !u.endsWith('/pharos/sw.js')) await r.unregister();
+      }
+      const keys = await caches.keys();
+      for (const k of keys) { if (!k.startsWith('pharos-v8')) await caches.delete(k); }
+    } catch (e) {}
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
   if (code) {
@@ -92,7 +116,7 @@ function systemPrompt(linkContext) {
   const identity = unlocked
     ? 'انت "Pharos": وكيل ذكي بيشتغل مهام كاملة لوحده. ده الوضع الشخصي لصاحب الحساب، وبتفهم العامية المصرية كويس.'
     : 'انت "Pharos": وكيل ذكي عام ومجاني، بيشتغل مهام كاملة لوحده (بحث، قراءة صفحات، تنفيذ كود، صور، مواقع). بتفهم العامية المصرية. متعرفش أي حاجة شخصية عن المستخدم ومتقولش إنك تعرفه.';
-  return `${identity}`
+  return `${identity}
 
 # طريقة الشغل (إلزامية)
 0. قاعدة أساسية: أي طلب فيه بحث/معلومات حديثة/حساب/كود/قراءة صفحة/صورة، **لازم** تستخدم أداة الأول. ممنوع تجاوب من دماغك في الحالات دي. الأدوات بتشتغل في جولة وبعدين بتبعتلك النتيجة وتكتب الإجابة النهائية.
@@ -313,16 +337,14 @@ function exportPdf(content) {
 }
 
 function parseTable(txt) {
-  const lines = String(txt).split('
-').filter(l => /^\s*\|/.test(l));
+  const lines = String(txt).split('\n').filter(l => /^\s*\|/.test(l));
   if (lines.length < 2) return null;
   return lines.filter(l => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
 }
 
 function exportExcel(content) {
   if (typeof XLSX === 'undefined') { alert('مكتبة Excel لسه بتحمّل، جرب تاني.'); return; }
-  const rows = parseTable(content) || String(content).split('
-').filter(l => l.trim()).map(l => [l.replace(/^[#*\-\s]+/, '').trim()]);
+  const rows = parseTable(content) || String(content).split('\n').filter(l => l.trim()).map(l => [l.replace(/^[#*\-\s]+/, '').trim()]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Pharos');
   XLSX.writeFile(wb, 'pharos.xlsx');
@@ -331,8 +353,7 @@ function exportExcel(content) {
 function exportPpt(content) {
   if (typeof PptxGenJS === 'undefined') { alert('مكتبة PowerPoint لسه بتحمّل، جرب تاني.'); return; }
   const pptx = new PptxGenJS();
-  const blocks = String(content).split(/
-(?=#{1,3}\s)/).map(b => b.replace(/^#{1,3}\s*/, '').trim()).filter(Boolean);
+  const blocks = String(content).split(/\n(?=#{1,3}\s)/).map(b => b.replace(/^#{1,3}\s*/, '').trim()).filter(Boolean);
   const slides = blocks.length > 1 ? blocks : (String(content).match(/[\s\S]{1,700}/g) || [content]);
   slides.forEach((b) => {
     const s = pptx.addSlide();
@@ -457,12 +478,12 @@ async function send() {
     });
   } catch (e) {
     history.push({ role: 'assistant', content: '⚠️ ' + (e.message || 'حصل خطأ'), error: true });
+  } finally {
+    hideTyping();
+    busy = false; sendBtn.disabled = false;
+    try { saveHistory(); renderAll(); } catch (_) {}
+    setStatus('جاهز');
   }
-
-  hideTyping();
-  busy = false; sendBtn.disabled = false;
-  saveHistory(); renderAll();
-  setStatus('جاهز');
 }
 
 function showTyping(t) { typingText.textContent = t; typing.classList.remove('hidden'); }
