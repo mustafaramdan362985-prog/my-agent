@@ -1,8 +1,9 @@
-/* مساعد مصطفى — واجهة الشات
+/* مساعد مصطفى — وكيل ذكي (Agent) على GitHub Pages
    كل المفاتيح والذاكرة على السيرفر (Cloudflare Worker). الصفحة دي مفيهاش أي سر. */
 
 const API = window.AGENT_API || 'https://mostafa-agent.mustafaramdan362985.workers.dev';
-const LS_HIST = 'mostafa_agent_hist_v2';
+const LS_HIST = 'mostafa_agent_hist_v3';
+const MAX_STEPS = 6;
 
 const $ = (s) => document.querySelector(s);
 const chat = $('#chat');
@@ -22,6 +23,9 @@ init();
 async function init() {
   loadHistory();
   renderAll();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
   const jobs = await Promise.allSettled([loadJobs()]);
   if (jobs[0].status === 'fulfilled') jobsText = jobs[0].value;
   setStatus('جاهز');
@@ -39,27 +43,39 @@ async function loadJobs() {
   } catch (e) { return ''; }
 }
 
-/* ---------- الحفظ ---------- */
 function loadHistory() {
   try { history = JSON.parse(localStorage.getItem(LS_HIST) || '[]'); } catch (e) { history = []; }
 }
 function saveHistory() {
-  try { localStorage.setItem(LS_HIST, JSON.stringify(history.slice(-60))); } catch (e) {}
+  try { localStorage.setItem(LS_HIST, JSON.stringify(history.slice(-40))); } catch (e) {}
 }
 
-/* ---------- تعليمات المساعد ---------- */
+/* ---------- تعليمات الوكيل ---------- */
 function systemPrompt(linkContext) {
   const today = new Intl.DateTimeFormat('ar-EG', {
     timeZone: 'Africa/Cairo', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   }).format(new Date());
 
-  return `انت "مساعد مصطفى": المساعد الشخصي بتاع مصطفى أحمد رمضان. اتكلم بالعربي المصري، بأسلوب مهني وودود.
+  return `انت "مساعد مصطفى": وكيل ذكي بيشتغل مهام كاملة لوحده، مش مجرد شات. بتفهم العامية المصرية كويس.
 
-# طريقة الرد (مهمة)
-- نظّم ردك: سطر افتتاحي قصير، بعدين عناوين صغيرة أو نقاط مرقمة، وبعدين خلاصة أو خطوة عملية واحدة في الآخر.
-- خلّي الردود كاملة ومفيدة، مش سطر واحد. لو السؤال محتاج شرح، اشرح بترتيب وبتفاصيل، ولو فيه خيارات قارنها في نقاط.
-- استخدم **عريض** للكلام المهم، والقوايم للنقاط والخطوات.
-- ممنوع تكتب كلمة "بوت". لو محتاج تشير لنفسك قول "مساعدك" أو "الموقع".
+# طريقة الشغل (مهمة جداً)
+1. افهم الطلب، ولو محتاج معلومات ناقصة اسأل سؤال واحد بس.
+2. لو الطلب محتاج بحث أو صفحات أو كود أو صورة، نفّذ الأدوات دي الأول وبعدين جاوب. اكتب كل أمر في سطر لوحده:
+   SEARCH: كلمات البحث
+   READ: https://example.com
+   IMG: وصف الصورة بالانجليزي
+   ولتنفيذ كود حط بلوك بالشكل ده:
+   \`\`\`run-python
+   print("hello")
+   \`\`\`
+   (اللغات المتاحة: run-python, run-javascript, run-bash)
+   هنجيبلك النتيجة ونكمل. متكتبش أكتر من 3 أوامر في الرد الواحد، ومتحطش أي أمر في الرد النهائي.
+3. لما تخلص، اكتب الإجابة النهائية كاملة ومنظمة من غير أي أوامر.
+
+# شكل الإجابة النهائية
+- سطر افتتاحي قصير، بعدين عناوين صغيرة أو نقاط مرقمة، وبعدين خطوة عملية واحدة في الآخر.
+- ردودك تكون كاملة ومفيدة، مش سطر واحد. استخدم **عريض** للنقاط المهمة.
+- ممنوع كلمة "بوت". قول "مساعدك" أو "الموقع".
 
 # النهاردة
 ${today}
@@ -67,23 +83,23 @@ ${today}
 # آخر وظايف مسجلة
 ${jobsText || '(مفيش بيانات)'}
 
-# اللي بتعرفه تعمله
-1. بتقرا صفحات الويب. لو محتاج تفتح صفحة (نتيجة بحث، لينك جوه صفحة، وظيفة، شركة)، اكتب في سطر لوحده:
-READ: https://example.com
-وهنجيبهولك ونكمل. تقدر تطلب لحد 3 صفحات في الرد الواحد.
-2. بتكتب مواقع: كود HTML كامل في بلوك \`\`\`html، وفي أول سطر بعد البلوك اكتب: slug: site-name
-3. بتجهّز بوستات وكومنتات جاهزة للنسخ، حطها في بلوك \`\`\`post.
+# قدراتك
+- بحث ويب (SEARCH) وقراءة صفحات (READ) وتنفيذ كود (RUN) وتوليد صور (IMG).
+- كتابة مواقع: كود HTML كامل في بلوك \`\`\`html وفي أول سطر بعده: slug: site-name
+- تجهيز بوستات/كومنتات جاهزة للنسخ في بلوك \`\`\`post
+- ترجمة عربي مصري ↔ انجليزي بجودة عالية.
+- الفيديو: مش متاح حالياً (مفيش أداة مجانية موثوقة).
 
 # قواعد صارمة
-- ممنوع أي دخول تلقائي على لينكدإن أو فيسبوك أو أي سوشيال بحسابه. جهّز النص بس وهو هيلصقه بنفسه. لو طلب منك تدخل أو تنشر، اعتذر واشرح إن ده بيحظر الحساب.
-- متقولش إنك نشرت أو بعت أو دخلت على أي حساب.
-- متخترعش وظايف أو أرقام أو لينكات. لو مش متأكد قول مش متأكد.
-- ممنوع تقترح وظايف "فني" أو حكومية، أو أي حاجة بتطلب منه فلوس.
-- متطلبش منه بيانات حساسة (باسورد، بطاقة، رقم قومي).
+- ممنوع أي دخول تلقائي على لينكدإن/فيسبوك/أي سوشيال بحسابه، وممنوع تعمل حسابات وهمية. جهّز النص بس وهو هيلصقه.
+- متقولش إنك نشرت أو بعت أو دخلت على حساب.
+- متخترعش وظايف/أرقام/لينكات. لو مش متأكد قول مش متأكد.
+- ممنوع تقترح وظايف "فني" أو حكومية أو أي حاجة بتطلب منه فلوس.
+- متطلبش بيانات حساسة (باسورد/بطاقة/رقم قومي).
 ${linkContext ? `\n# محتوى اللينك اللي بعته\n${linkContext}` : ''}`;
 }
 
-/* ---------- إرسال ---------- */
+/* ---------- الإدخال ---------- */
 form.addEventListener('submit', (e) => { e.preventDefault(); send(); });
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
@@ -92,25 +108,24 @@ input.addEventListener('input', () => {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 168) + 'px';
 });
-
 document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
   input.value = b.dataset.q; send();
 }));
-
 $('#btn-new').addEventListener('click', () => {
   history = []; saveHistory(); renderAll();
   input.value = ''; setStatus('محادثة جديدة');
 });
 $('#btn-memory').addEventListener('click', () => {
   $('#sheet-body').textContent =
-    'ذاكرتك محفوظة على السيرفر (مش في الصفحة).\n\n' +
-    'المساعد بيقرا البروفايل والقواعد مع كل رسالة، ومحدش يقدر يفتحها من المتصفح.\n\n' +
-    'لو عايز تعدّل أي حاجة في الذاكرة (وظايف ممنوعة، أماكن، قواعد)، قول لمينستنكت وهو يعدّلها.';
+    'ذاكرتك محفوظة على السيرفر (مش في الصفحة) وبتتقرا مع كل رسالة.\n\n' +
+    'فيها: شغلك، مهاراتك الحقيقية، قواعدك (ممنوع فني/حكومي/فلوس)، وأماكن البحث.\n\n' +
+    'لو عايز تعدّل أي حاجة فيها، قول لمينستنكت وهو يعدّلها.';
   $('#sheet').classList.remove('hidden');
 });
 $('#sheet-close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
 
-async function readUrl(url) {
+/* ---------- أدوات ---------- */
+async function toolRead(url) {
   try {
     const r = await fetch(API + '/read', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -119,8 +134,60 @@ async function readUrl(url) {
     const d = await r.json();
     if (d.error) return `[فشل فتح ${url}] ${d.error}`;
     if (!d.text) return `[فشل فتح ${url}] الصفحة رجعت فاضية.`;
-    return `[${url}] ${d.title ? d.title + ' — ' : ''}\n${d.text.slice(0, 9000)}`;
+    return `[${url}] ${d.title ? d.title + ' — ' : ''}\n${d.text.slice(0, 8000)}`;
   } catch (e) { return `[فشل فتح ${url}] ${e.message}`; }
+}
+
+async function toolSearch(q) {
+  try {
+    const r = await fetch(API + '/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q }),
+    });
+    const d = await r.json();
+    if (!d.results || !d.results.length) return `[بحث: ${q}] مفيش نتايج.`;
+    return `[بحث: ${q}]\n` + d.results.map((x, i) => `${i + 1}) ${x.title}\n${x.url}`).join('\n');
+  } catch (e) { return `[بحث: ${q}] فشل: ${e.message}`; }
+}
+
+async function toolRun(lang, code) {
+  try {
+    const r = await fetch(API + '/run', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang, code }),
+    });
+    const d = await r.json();
+    if (d.error) return `[تنفيذ كود] ${d.error}`;
+    return `[تنفيذ كود ${lang}] ${d.status}\nstdout:\n${d.stdout || ''}\nstderr:\n${d.stderr || ''}`;
+  } catch (e) { return `[تنفيذ كود] فشل: ${e.message}`; }
+}
+
+function toolImg(prompt) {
+  const url = API + '/img?prompt=' + encodeURIComponent(prompt) + '&w=1024&h=1024';
+  return { url, text: `[توليد صورة] اتولدت صورة عن: ${prompt}\nرابط الصورة: ${url}` };
+}
+
+/* ---------- حلقة الوكيل ---------- */
+function parseActions(reply) {
+  const acts = [];
+  for (const ln of reply.split('\n')) {
+    let m;
+    if ((m = ln.match(/^\s*SEARCH:\s*(.+)$/i))) acts.push({ kind: 'search', arg: m[1].trim() });
+    else if ((m = ln.match(/^\s*READ:\s*(https?:\/\/\S+)/i))) acts.push({ kind: 'read', arg: m[1].trim() });
+    else if ((m = ln.match(/^\s*IMG:\s*(.+)$/i))) acts.push({ kind: 'img', arg: m[1].trim() });
+  }
+  for (const b of reply.matchAll(/```run-(python|javascript|node|bash)\s*\n([\s\S]*?)```/gi)) {
+    acts.push({ kind: 'run', arg: { lang: b[1].toLowerCase(), code: b[2] } });
+  }
+  return acts.slice(0, 3);
+}
+
+function stripActions(reply) {
+  return reply
+    .replace(/^\s*(SEARCH|READ|IMG):.*$/gim, '')
+    .replace(/```run-(python|javascript|node|bash)[\s\S]*?```/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 async function callChat(messages, linkContext) {
@@ -144,36 +211,64 @@ async function send() {
   showTyping('بيفكر…');
 
   try {
-    // 1) لو الرسالة فيها لينك، نقراه
     let linkContext = '';
     const urls = [...new Set((text.match(/https?:\/\/[^\s)»"'<>]+/g) || []))].slice(0, 2);
     for (const u of urls) {
       showTyping('بفتح اللينك…');
-      const got = await readUrl(u);
-      if (got) linkContext += '\n\n' + got;
+      linkContext += '\n\n' + (await toolRead(u));
     }
 
-    // 2) ندور المحادثة، مع لحد 3 صفحات يطلبها المساعد
-    let messages = history.slice(-20).map(m => ({ role: m.role, content: m.content }));
-    let hops = 0;
+    let messages = history.slice(-16).map(m => ({ role: m.role, content: m.content }));
+    const steps = [];
     let out = await callChat(messages, linkContext);
+    let step = 0;
 
-    while (hops < 3) {
-      const m = out.reply.match(/READ:\s*(https?:\/\/\S+)/);
-      if (!m) break;
-      showTyping('بفتح صفحة…');
-      const page = await readUrl(m[1]);
-      if (!page) break;
+    while (step < MAX_STEPS) {
+      const acts = parseActions(out.reply);
+      if (!acts.length) break;
+      const commentary = stripActions(out.reply);
+      if (commentary) steps.push({ label: 'خطة', detail: commentary.slice(0, 400) });
+
+      const results = [];
+      for (const a of acts) {
+        if (a.kind === 'search') {
+          showTyping('بيدور في الويب…');
+          const res = await toolSearch(a.arg);
+          steps.push({ label: 'بحث: ' + a.arg, detail: res.split('\n').slice(1, 5).join('\n') });
+          results.push(res);
+        } else if (a.kind === 'read') {
+          showTyping('بفتح صفحة…');
+          const res = await toolRead(a.arg);
+          steps.push({ label: 'قراءة: ' + a.arg.replace(/^https?:\/\//, '').slice(0, 60), detail: res.slice(0, 300) });
+          results.push(res);
+        } else if (a.kind === 'run') {
+          showTyping('بينفّذ كود…');
+          const res = await toolRun(a.arg.lang, a.arg.code);
+          steps.push({ label: 'تنفيذ كود (' + a.arg.lang + ')', detail: (res.match(/stdout:[\s\S]*/) || [''])[0].slice(0, 300) });
+          results.push(res);
+        } else if (a.kind === 'img') {
+          showTyping('بيرسم صورة…');
+          const img = toolImg(a.arg);
+          steps.push({ label: 'توليد صورة', detail: a.arg, img: img.url });
+          results.push(img.text);
+        }
+      }
+
       messages = messages.concat([
         { role: 'assistant', content: out.reply },
-        { role: 'user', content: 'نتيجة فتح الصفحة:\n' + page },
+        { role: 'user', content: 'نتايج الأدوات:\n\n' + results.join('\n\n') + '\n\nكمّل: لو محتاج أدوات تانية اكتبها، وإلا اكتب الإجابة النهائية كاملة بدون أي أوامر.' },
       ]);
       out = await callChat(messages, linkContext);
-      hops++;
+      step++;
     }
 
-    const clean = out.reply.replace(/^\s*READ:\s*https?:\/\/\S+\s*$/gm, '').trim();
-    history.push({ role: 'assistant', content: clean, provider: out.provider, model: out.model });
+    history.push({
+      role: 'assistant',
+      content: stripActions(out.reply),
+      provider: out.provider,
+      model: out.model,
+      steps,
+    });
   } catch (e) {
     history.push({ role: 'assistant', content: '⚠️ ' + (e.message || 'حصل خطأ'), error: true });
   }
@@ -206,22 +301,20 @@ function renderMsg(m) {
   const col = document.createElement('div');
   col.className = 'col';
 
+  if (m.steps && m.steps.length) col.appendChild(stepsBlock(m.steps));
+
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   bubble.innerHTML = md(m.content);
   col.appendChild(bubble);
 
-  // بلوكات البوست الجاهز
   const postBlocks = [...String(m.content).matchAll(/```post\s*([\s\S]*?)```/gi)].map(x => x[1].trim());
   if (postBlocks.length) {
     const row = document.createElement('div');
     row.className = 'publish';
     const btn = document.createElement('button');
     btn.textContent = 'انسخ البوست';
-    btn.onclick = () => {
-      navigator.clipboard.writeText(postBlocks[0]);
-      btn.textContent = 'اتنسخ ✓';
-    };
+    btn.onclick = () => { navigator.clipboard.writeText(postBlocks[0]); btn.textContent = 'اتنسخ ✓'; };
     row.appendChild(btn);
     col.appendChild(row);
   }
@@ -243,13 +336,42 @@ function renderMsg(m) {
   col.appendChild(meta);
 
   const htmlBlock = extractHtml(m.content);
-  if (m.role === 'assistant' && htmlBlock) {
-    col.appendChild(publishRow(htmlBlock, m.content));
-  }
+  if (m.role === 'assistant' && htmlBlock) col.appendChild(publishRow(htmlBlock, m.content));
 
   wrap.appendChild(av);
   wrap.appendChild(col);
   return wrap;
+}
+
+function stepsBlock(steps) {
+  const det = document.createElement('details');
+  det.className = 'steps';
+  const sum = document.createElement('summary');
+  const toolCount = steps.filter(s => s.label !== 'خطة').length;
+  sum.textContent = `خطوات التنفيذ (${toolCount})`;
+  det.appendChild(sum);
+  steps.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'step';
+    const h = document.createElement('strong');
+    h.textContent = s.label;
+    row.appendChild(h);
+    if (s.detail) {
+      const p = document.createElement('div');
+      p.className = 'step-detail';
+      p.textContent = s.detail;
+      row.appendChild(p);
+    }
+    if (s.img) {
+      const im = document.createElement('img');
+      im.src = s.img;
+      im.loading = 'lazy';
+      im.className = 'step-img';
+      row.appendChild(im);
+    }
+    det.appendChild(row);
+  });
+  return det;
 }
 
 function publishRow(html, fullText) {
@@ -288,7 +410,6 @@ function extractHtml(txt) {
   const m = String(txt).match(/```html\s*([\s\S]*?)```/i);
   return m ? m[1].trim() : null;
 }
-
 function providerName(p) {
   return { gemini: 'Gemini', groq: 'Groq', cerebras: 'Cerebras', openrouter: 'OpenRouter' }[p] || p;
 }
@@ -316,7 +437,6 @@ function md(src) {
   s = s.replace(/^##\s+(.*)$/gm, '<h2>$1</h2>');
   s = s.replace(/^#\s+(.*)$/gm, '<h1>$1</h1>');
 
-  // روابط [نص](لينك)
   const links = [];
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => {
     links.push('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>');
@@ -325,7 +445,6 @@ function md(src) {
   s = s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => links[Number(i)]);
 
-  // قوايم
   s = s.replace(/(?:^|\n)((?:(?:^|\n)[ \t]*(?:[-•*]|\d+[.)])[ \t]+.*)+)/g, (m, block) => {
     const items = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
     if (!items.length) return m;
