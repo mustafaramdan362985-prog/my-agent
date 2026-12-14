@@ -13,7 +13,7 @@
 
 const PROVIDERS = [
   { id: 'gemini', kind: 'gemini', keyEnv: 'GEMINI_API_KEY',
-    models: ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'] },
+    models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'] },
   { id: 'groq', kind: 'openai', base: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY',
     models: ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'] },
   { id: 'cerebras', kind: 'openai', base: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY',
@@ -76,7 +76,7 @@ function toGemini(messages, system) {
   if (!contents.length || contents[0].role !== 'user') {
     contents.unshift({ role: 'user', parts: [{ text: 'السلام عليكم' }] });
   }
-  const body = { contents, generationConfig: { temperature: 0.7, maxOutputTokens: 2048 } };
+  const body = { contents, generationConfig: { temperature: 0.7, maxOutputTokens: 3072 } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   return body;
 }
@@ -122,7 +122,7 @@ async function callOpenAI(provider, model, key, messages, system, signal) {
   const r = await fetch(`${provider.base}/chat/completions`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model, messages: msgs, temperature: 0.7, max_tokens: 2048 }),
+    body: JSON.stringify({ model, messages: msgs, temperature: 0.7, max_tokens: 3072 }),
     signal,
   });
   const txt = await r.text();
@@ -144,7 +144,9 @@ async function callOpenAI(provider, model, key, messages, system, signal) {
 /* ---------- /chat ---------- */
 async function handleChat(body, env, origin) {
   const messages = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
-  const system = typeof body.system === 'string' ? body.system.slice(0, 20000) : '';
+  const memory = typeof env.MEMORY_PROFILE === 'string' ? env.MEMORY_PROFILE : '';
+  const base = typeof body.system === 'string' ? body.system.slice(0, 20000) : '';
+  const system = (memory ? '# بروفايل المستخدم وقواعده (سري، على السيرفر)\n' + memory + '\n\n' : '') + base;
   if (!messages.length) return json({ error: 'مفيش رسايل' }, 400, origin, env);
 
   const tried = [];
@@ -153,7 +155,7 @@ async function handleChat(body, env, origin) {
     if (!key) { tried.push(`${p.id}: مفيش مفتاح`); continue; }
     for (const model of p.models) {
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 30000);
+      const timer = setTimeout(() => ac.abort(), 14000);
       try {
         const reply = p.kind === 'gemini'
           ? await callGemini(p, model, key, messages, system, ac.signal)
@@ -234,14 +236,23 @@ async function handleJobs(env, origin) {
   try {
     const r = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=5`, { headers });
     if (!r.ok) return json({ error: `github ${r.status}` }, 502, origin, env);
-    const issues = await r.json();
-    return json({
-      repo: `https://github.com/${repo}`,
-      issues: issues.filter(i => !i.pull_request).map(i => ({
+    const issues = (await r.json()).filter(i => !i.pull_request).slice(0, 2);
+    const out = [];
+    for (const i of issues) {
+      let extra = '';
+      try {
+        const cr = await fetch(`https://api.github.com/repos/${repo}/issues/${i.number}/comments?per_page=30`, { headers });
+        if (cr.ok) {
+          const cs = await cr.json();
+          extra = cs.map(c => (c.body || '')).join('\n---\n');
+        }
+      } catch (e) {}
+      out.push({
         number: i.number, title: i.title, url: i.html_url, created_at: i.created_at,
-        body: (i.body || '').slice(0, 6000),
-      })),
-    }, 200, origin, env);
+        body: ((i.body || '') + '\n\n' + extra).slice(0, 12000),
+      });
+    }
+    return json({ repo: `https://github.com/${repo}`, issues: out }, 200, origin, env);
   } catch (e) {
     return json({ error: e.message || String(e) }, 502, origin, env);
   }
@@ -312,6 +323,7 @@ export default {
           ok: true,
           providers: PROVIDERS.map(p => ({ id: p.id, ready: Boolean(env[p.keyEnv]), models: p.models })),
           github: Boolean(env.GH_TOKEN),
+          memory: Boolean(env.MEMORY_PROFILE),
           jobs_repo: env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot',
           sites_repo: env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites',
         }, 200, origin, env);
