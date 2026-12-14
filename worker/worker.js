@@ -174,28 +174,39 @@ async function handleChat(body, env, origin) {
   const system = (memory ? '# بروفايل المستخدم وقواعده (سري، على السيرفر)\n' + memory + '\n\n' : '') + base;
   if (!messages.length) return json({ error: 'مفيش رسايل' }, 400, origin, env);
 
+  const userKey = String(body.userKey || '').trim();
+  const userProv = String(body.userProvider || 'gemini').trim();
   const tried = [];
-  for (const p of PROVIDERS) {
-    const key = env[p.keyEnv];
-    if (!key) { tried.push(`${p.id}: مفيش مفتاح`); continue; }
-    for (const model of p.models) {
-      const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 14000);
-      try {
-        const reply = p.kind === 'gemini'
-          ? await callGemini(p, model, key, messages, system, ac.signal)
-          : await callOpenAI(p, model, key, messages, system, ac.signal);
-        clearTimeout(timer);
-        return json({ reply, provider: p.id, model }, 200, origin, env);
-      } catch (e) {
-        clearTimeout(timer);
-        tried.push(`${p.id}/${model}: ${e.message || e}`);
-        // 400 أو 403 غالبًا مشكلة في المفتاح نفسه -> نجرب موديل تاني/مزود تاني برضه
-      }
+  const queue = [];
+  if (userKey) {
+    const up = PROVIDERS.find(x => x.id === userProv);
+    if (!up) return json({ error: 'المزود ده مش مدعوم' }, 400, origin, env);
+    for (const m of up.models) queue.push([up, m]);
+  } else {
+    for (const p of PROVIDERS) if (p.models[0]) queue.push([p, p.models[0]]);
+    for (const p of PROVIDERS) for (const m of p.models.slice(1)) queue.push([p, m]);
+  }
+
+  for (const [p, model] of queue) {
+    const key = userKey || env[p.keyEnv];
+    if (!key) { tried.push(p.id + ': مفيش مفتاح'); continue; }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 14000);
+    try {
+      const reply = p.kind === 'gemini'
+        ? await callGemini(p, model, key, messages, system, ac.signal)
+        : await callOpenAI(p, model, key, messages, system, ac.signal);
+      clearTimeout(timer);
+      return json({ reply, provider: p.id, model, byok: Boolean(userKey) }, 200, origin, env);
+    } catch (e) {
+      clearTimeout(timer);
+      tried.push(p.id + '/' + model + ': ' + (e.message || e));
     }
   }
   return json({
-    error: 'كل المزودين رجعوا خطأ أو خلص حدهم. جرب تاني بعد شوية.',
+    error: userKey
+      ? 'مفتاحك مش شغال أو خلص حده. اتأكد إنه صح وإنه لنفس المزود، أو غيّره من الإعدادات.'
+      : 'خلص حد كل المزودين المجانيين دلوقتي. استنى شوية أو بكرة الصبح. ولو عندك مفتاح مجاني خاص بيك، حطه من الإعدادات.',
     tried,
   }, 503, origin, env);
 }
