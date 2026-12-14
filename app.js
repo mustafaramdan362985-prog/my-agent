@@ -28,7 +28,7 @@ async function init() {
   loadHistory();
   renderAll();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
   if (code) {
     try {
@@ -57,21 +57,6 @@ function applyMode() {
   const h = document.querySelector('#welcome h2');
   if (h) h.textContent = 'أهلاً بيك 👋';
 
-  const chips = document.querySelector('.chips');
-  if (chips) {
-    const items = unlocked
-      ? [['إيه الوظايف الجديدة اللي نزلت؟', 'وظايف جديدة'], ['اكتب لي بوست لينكد إن عن إني بدور على شغل ميكاترونكس', 'بوست لينكد إن'], ['اعمل لي موقع شخصي بسيط باسمي', 'اعمل موقع'], ['راجع الـ CV بتاعي وقولي إيه اللي ينقصه', 'راجع الـ CV']]
-      : [['ابحث لي عن آخر أخبار الذكاء الاصطناعي', 'ابحث في الويب'], ['اعمل لي موقع صفحة شخصية بسيطة', 'اعمل موقع'], ['احسب لي متوسط أول 20 رقم فيبوناتشي بكود', 'نفّذ كود'], ['اكتب لي بوست احترافي عن التعلّم الذاتي', 'اكتب بوست']];
-    chips.innerHTML = '';
-    items.forEach(([q, label]) => {
-      const b = document.createElement('button');
-      b.className = 'chip';
-      b.dataset.q = q;
-      b.textContent = label;
-      b.addEventListener('click', () => { input.value = q; send(); });
-      chips.appendChild(b);
-    });
-  }
   const m = document.querySelector('#sheet-body');
   if (m && !m.dataset.filled) {
     m.textContent = unlocked
@@ -149,6 +134,12 @@ ${unlocked ? '# آخر وظايف مسجلة\n' + (jobsText || '(مفيش بيا
 # ترتيب المصادر (مهم)
 لما تدور على معلومة، قدّم المصادر الرسمية على المدونات: توثيقات رسمية (MDN, Microsoft Learn, Google Developers, AWS Docs, Python Docs)، مواقع الشركات، .gov و .edu، وأبحاث (arXiv, PubMed, Crossref, OpenAlex, Semantic Scholar). للمواضيع الدينية استخدم quran.com و islamweb.net و sunnah.com واقرا الصفحة واذكر اسم الكتاب أو الشيخ واللينك. لو المصادر اتعارضت قول كده بصراحة ومتخترعش ترجيح من نفسك.
 اقرا النصوص الفصحى القديمة (تفسير/حديث/كتب) وافهمها، لكن رد عليّ بالعامية المصرية دايماً، والنص المنقول سِيبه بالفصحى زي ما هو واشرحه بالمصري.
+
+# انضباط الوكيل
+- الأداة اللي بتفشل: قول إنها فشلت وليه، ومتخترعش نتيجة مكانها.
+- متقولش معلومة كأنها مؤكدة لو مصدرها ذاكرتك بس؛ لو محتاج تأكيد استخدم أداة.
+- متكررش نفس الأداة بنفس المدخل أكتر من مرة.
+- وضّح في الإجابة النهائية جبت المعلومة منين.
 
 # قواعد صارمة
 - ممنوع أي دخول تلقائي على لينكدإن/فيسبوك/أي سوشيال بحسابه، وممنوع تعمل حسابات وهمية. جهّز النص بس وهو هيلصقه.
