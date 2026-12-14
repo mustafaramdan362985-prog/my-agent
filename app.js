@@ -458,6 +458,8 @@ function md(src) {
     const lis = items.map(l => '<li>' + l.replace(/^[ \t]*(?:[-•*]|\d+[.)])[ \t]+/, '') + '</li>').join('');
     return '\n' + (ordered ? '<ol>' : '<ul>') + lis + (ordered ? '</ol>' : '</ul>') + '\n';
   });
+  // دمج القوايم المتقطعة بسطر فاضي عشان الترقيم يكمل صح
+  s = s.replace(/<\/(ol|ul)>\s*<\1>/g, '');
 
   s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[Number(i)]);
   return s;
