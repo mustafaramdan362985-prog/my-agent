@@ -68,6 +68,22 @@
       <button id="code-clear" class="ghost">اقفل</button>
     </div>
     <p id="code-status" class="muted"></p>
+    <hr style="border:0;border-top:1px solid #242b39;margin:12px 0">
+    <p class="muted">مفتاحك الخاص (اختياري): مفتاح مجاني من Gemini أو Groq أو OpenRouter لاستخدام أكتر. بيتخزن في متصفحك بس.</p>
+    <div class="code-row">
+      <select id="byok-provider">
+        <option value="gemini">Gemini (AI Studio)</option>
+        <option value="groq">Groq</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="mistral">Mistral</option>
+      </select>
+      <input id="byok-key" type="text" placeholder="API key" autocomplete="off" dir="ltr">
+    </div>
+    <div class="code-row">
+      <button id="byok-save" class="ghost">احفظ المفتاح</button>
+      <button id="byok-clear" class="ghost">امسحه</button>
+      <span id="byok-status" class="muted"></span>
+    </div>
     <button id="sheet-close" class="ghost">تمام</button>
   </div>
 </div>
