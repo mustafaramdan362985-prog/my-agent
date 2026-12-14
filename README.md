@@ -3,8 +3,8 @@
 وكيل ذكي عربي (RTL) بيشتغل بالكامل على ميزانيات مجانية: واجهة على GitHub Pages + عقل على Cloudflare Workers.
 An Arabic-first (RTL) AI agent running entirely on free tiers: static UI on GitHub Pages + brain on Cloudflare Workers.
 
-- **تجربة حيّة / Live demo:** https://mustafaramdan362985-prog.github.io/my-agent/
-- **تطبيق أندرويد / Android APK:** https://github.com/mustafaramdan362985-prog/pharos-app/releases/latest
+- **تجربة حيّة / Live demo:** https://your-user.github.io/pharos/
+- **تطبيق أندرويد / Android APK:** https://github.com/your-user/pharos-app/releases/latest
 - **الترخيص / License:** MIT
 
 ## المميزات / Features
