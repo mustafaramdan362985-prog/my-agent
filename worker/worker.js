@@ -16,8 +16,6 @@ const PROVIDERS = [
     models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'] },
   { id: 'groq', kind: 'openai', base: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY',
     models: ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'] },
-  { id: 'cerebras', kind: 'openai', base: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY',
-    models: ['gpt-oss-120b', 'llama3.1-8b'] },
   { id: 'mistral', kind: 'openai', base: 'https://api.mistral.ai/v1', keyEnv: 'MISTRAL_API_KEY',
     models: ['mistral-small-latest', 'open-mistral-nemo'] },
   { id: 'openrouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY',
