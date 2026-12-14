@@ -1,0 +1,328 @@
+/**
+ * مساعد مصطفى — Cloudflare Worker (الخطة المجانية)
+ * -------------------------------------------------
+ * - المفاتيح كلها في Secrets بتاعة الـ Worker، مش في الصفحة ولا في أي ريبو.
+ * - بيجرب أكتر من مزود بالترتيب: Gemini -> Groq -> Cerebras -> OpenRouter
+ *   ولو واحد خلص حده اليومي أو رجع خطأ، بينتقل للتاني أوتوماتيك.
+ * - /chat  : الشات (بروكسي للموديل)
+ * - /read  : يقرا صفحة ويب ويرجع نصها (عشان الصفحة مش بتقدر تعمل fetch لمواقع تانية)
+ * - /jobs  : ملخص الوظايف من ريبو jobs-bot
+ * - /site  : ينشر صفحة HTML على GitHub Pages في ريبو agent-sites
+ * - /health: يقولك أي مزود متسجل (بدون ما يظهر أي مفتاح)
+ */
+
+const PROVIDERS = [
+  { id: 'gemini', kind: 'gemini', keyEnv: 'GEMINI_API_KEY',
+    models: ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'] },
+  { id: 'groq', kind: 'openai', base: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY',
+    models: ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'] },
+  { id: 'cerebras', kind: 'openai', base: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY',
+    models: ['gpt-oss-120b', 'llama3.1-8b'] },
+  { id: 'openrouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY',
+    models: ['deepseek/deepseek-chat-v3.1:free', 'z-ai/glm-4.5-air:free'] },
+];
+
+const DEFAULT_ORIGINS = [
+  'https://mustafaramdan362985-prog.github.io',
+];
+
+function allowedOrigins(env) {
+  const extra = (env.SITE_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  return new Set([...DEFAULT_ORIGINS, ...extra]);
+}
+
+function cors(origin, env) {
+  const ok = origin && (allowedOrigins(env).has(origin) || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1'));
+  return {
+    'Access-Control-Allow-Origin': ok ? origin : 'https://mustafaramdan362985-prog.github.io',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin',
+  };
+}
+
+function json(data, status, origin, env) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin, env) },
+  });
+}
+
+/* ---------- rate limit بسيط لكل IP ---------- */
+const hits = new Map();
+function limited(ip, max = 40, windowMs = 60000) {
+  const now = Date.now();
+  const rec = hits.get(ip) || { n: 0, t: now };
+  if (now - rec.t > windowMs) { rec.n = 0; rec.t = now; }
+  rec.n++;
+  hits.set(ip, rec);
+  if (hits.size > 2000) hits.clear();
+  return rec.n > max;
+}
+
+/* ---------- تحويل الرسايل لصيغة Gemini ---------- */
+function toGemini(messages, system) {
+  const contents = [];
+  for (const m of messages) {
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    if (!m.content) continue;
+    if (contents.length && contents[contents.length - 1].role === role) {
+      contents[contents.length - 1].parts[0].text += '\n\n' + m.content;
+    } else {
+      contents.push({ role, parts: [{ text: m.content }] });
+    }
+  }
+  if (!contents.length || contents[0].role !== 'user') {
+    contents.unshift({ role: 'user', parts: [{ text: 'السلام عليكم' }] });
+  }
+  const body = { contents, generationConfig: { temperature: 0.7, maxOutputTokens: 2048 } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  return body;
+}
+
+function pickGeminiText(d) {
+  const c = d.candidates && d.candidates[0];
+  if (!c || !c.content || !c.content.parts) return null;
+  const t = c.content.parts.map(p => p.text || '').join('').trim();
+  return t || null;
+}
+
+async function callGemini(provider, model, key, messages, system, signal) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(toGemini(messages, system)),
+    signal,
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    const err = new Error(`gemini ${r.status}: ${txt.slice(0, 300)}`);
+    err.status = r.status;
+    throw err;
+  }
+  const d = JSON.parse(txt);
+  const out = pickGeminiText(d);
+  if (!out) {
+    const err = new Error('gemini: empty response');
+    err.status = 502;
+    throw err;
+  }
+  return out;
+}
+
+async function callOpenAI(provider, model, key, messages, system, signal) {
+  const msgs = system ? [{ role: 'system', content: system }, ...messages] : messages;
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` };
+  if (provider.id === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://mustafaramdan362985-prog.github.io';
+    headers['X-Title'] = 'Mostafa Agent';
+  }
+  const r = await fetch(`${provider.base}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model, messages: msgs, temperature: 0.7, max_tokens: 2048 }),
+    signal,
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    const err = new Error(`${provider.id} ${r.status}: ${txt.slice(0, 300)}`);
+    err.status = r.status;
+    throw err;
+  }
+  const d = JSON.parse(txt);
+  const out = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+  if (!out) {
+    const err = new Error(`${provider.id}: empty response`);
+    err.status = 502;
+    throw err;
+  }
+  return out.trim();
+}
+
+/* ---------- /chat ---------- */
+async function handleChat(body, env, origin) {
+  const messages = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
+  const system = typeof body.system === 'string' ? body.system.slice(0, 20000) : '';
+  if (!messages.length) return json({ error: 'مفيش رسايل' }, 400, origin, env);
+
+  const tried = [];
+  for (const p of PROVIDERS) {
+    const key = env[p.keyEnv];
+    if (!key) { tried.push(`${p.id}: مفيش مفتاح`); continue; }
+    for (const model of p.models) {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 30000);
+      try {
+        const reply = p.kind === 'gemini'
+          ? await callGemini(p, model, key, messages, system, ac.signal)
+          : await callOpenAI(p, model, key, messages, system, ac.signal);
+        clearTimeout(timer);
+        return json({ reply, provider: p.id, model }, 200, origin, env);
+      } catch (e) {
+        clearTimeout(timer);
+        tried.push(`${p.id}/${model}: ${e.message || e}`);
+        // 400 أو 403 غالبًا مشكلة في المفتاح نفسه -> نجرب موديل تاني/مزود تاني برضه
+      }
+    }
+  }
+  return json({
+    error: 'كل المزودين رجعوا خطأ أو خلص حدهم. جرب تاني بعد شوية.',
+    tried,
+  }, 503, origin, env);
+}
+
+/* ---------- /read ---------- */
+function htmlToText(html) {
+  let s = html;
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, ' ')
+       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+       .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+       .replace(/<!--[\s\S]*?-->/g, ' ');
+  const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleM ? decodeEntities(titleM[1]).trim() : '';
+  s = s.replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, '\n')
+       .replace(/<br\s*\/?>/gi, '\n')
+       .replace(/<[^>]+>/g, ' ');
+  s = decodeEntities(s);
+  s = s.replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();
+  return { title, text: s };
+}
+
+function decodeEntities(s) {
+  const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#34': '"' };
+  return s.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, e) => {
+    if (e[0] === '#') {
+      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    }
+    return map[e] !== undefined ? map[e] : m;
+  });
+}
+
+async function handleRead(body, origin, env) {
+  const url = String(body.url || '');
+  if (!/^https?:\/\//i.test(url)) return json({ error: 'لينك غير صالح' }, 400, origin, env);
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(url, {
+      signal: ac.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MostafaAgent/1.0)', 'Accept': 'text/html,application/xhtml+xml,text/plain' },
+      redirect: 'follow',
+    });
+    clearTimeout(timer);
+    const ct = r.headers.get('content-type') || '';
+    const raw = await r.text();
+    let out;
+    if (ct.includes('text/html')) out = htmlToText(raw);
+    else out = { title: '', text: raw.replace(/[ \t]+/g, ' ').trim() };
+    const text = out.text.slice(0, 14000);
+    return json({ url, status: r.status, title: out.title, text, truncated: out.text.length > 14000 }, 200, origin, env);
+  } catch (e) {
+    clearTimeout(timer);
+    return json({ error: 'مش قادر أفتح اللينك: ' + (e.message || e) }, 502, origin, env);
+  }
+}
+
+/* ---------- /jobs ---------- */
+async function handleJobs(env, origin) {
+  const repo = env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot';
+  const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MostafaAgent' };
+  if (env.GH_TOKEN) headers['Authorization'] = `Bearer ${env.GH_TOKEN}`;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=5`, { headers });
+    if (!r.ok) return json({ error: `github ${r.status}` }, 502, origin, env);
+    const issues = await r.json();
+    return json({
+      repo: `https://github.com/${repo}`,
+      issues: issues.filter(i => !i.pull_request).map(i => ({
+        number: i.number, title: i.title, url: i.html_url, created_at: i.created_at,
+        body: (i.body || '').slice(0, 6000),
+      })),
+    }, 200, origin, env);
+  } catch (e) {
+    return json({ error: e.message || String(e) }, 502, origin, env);
+  }
+}
+
+/* ---------- /site : نشر صفحة على GitHub Pages ---------- */
+async function handleSite(body, env, origin) {
+  if (!env.GH_TOKEN) return json({ error: 'مفيش صلاحية نشر (GH_TOKEN مش متسجل)' }, 503, origin, env);
+  const repo = env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites';
+  const slug = String(body.slug || '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const html = String(body.html || '');
+  if (!slug) return json({ error: 'اسم الموقع مطلوب (حروف انجليزية وأرقام)' }, 400, origin, env);
+  if (html.length < 50) return json({ error: 'الكود فاضي' }, 400, origin, env);
+  if (html.length > 400000) return json({ error: 'الكود أكبر من الحد' }, 400, origin, env);
+
+  const path = `${slug}/index.html`;
+  const api = `https://api.github.com/repos/${repo}/contents/${path}`;
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': `Bearer ${env.GH_TOKEN}`,
+    'User-Agent': 'MostafaAgent',
+    'Content-Type': 'application/json',
+  };
+  let sha;
+  const g = await fetch(api, { headers });
+  if (g.ok) { const d = await g.json(); sha = d.sha; }
+  const put = await fetch(api, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      message: `نشر ${slug} من مساعد مصطفى`,
+      content: b64(html),
+      ...(sha ? { sha } : {}),
+    }),
+  });
+  if (!put.ok) {
+    const t = await put.text();
+    return json({ error: `github ${put.status}: ${t.slice(0, 300)}` }, 502, origin, env);
+  }
+  const owner = repo.split('/')[0];
+  const repoName = repo.split('/')[1];
+  const url = `https://${owner}.github.io/${repoName}/${slug}/`;
+  return json({ ok: true, url, path }, 200, origin, env);
+}
+
+function b64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/* ---------- الراوتر ---------- */
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get('Origin') || '';
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin, env) });
+
+    const url = new URL(request.url);
+    const ip = request.headers.get('CF-Connecting-IP') || 'anon';
+    if (url.pathname !== '/health' && limited(ip)) {
+      return json({ error: 'بعتّ رسايل كتير بسرعة. استنى دقيقة وجرب تاني.' }, 429, origin, env);
+    }
+
+    try {
+      if (url.pathname === '/health') {
+        return json({
+          ok: true,
+          providers: PROVIDERS.map(p => ({ id: p.id, ready: Boolean(env[p.keyEnv]), models: p.models })),
+          github: Boolean(env.GH_TOKEN),
+          jobs_repo: env.JOBS_REPO || 'mustafaramdan362985-prog/jobs-bot',
+          sites_repo: env.SITES_REPO || 'mustafaramdan362985-prog/agent-sites',
+        }, 200, origin, env);
+      }
+      if (url.pathname === '/chat' && request.method === 'POST') return handleChat(await request.json(), env, origin);
+      if (url.pathname === '/read' && request.method === 'POST') return handleRead(await request.json(), origin, env);
+      if (url.pathname === '/jobs' && request.method === 'GET') return handleJobs(env, origin);
+      if (url.pathname === '/site' && request.method === 'POST') return handleSite(await request.json(), env, origin);
+      return json({ error: 'مش موجود' }, 404, origin, env);
+    } catch (e) {
+      return json({ error: 'خطأ داخلي: ' + (e.message || String(e)) }, 500, origin, env);
+    }
+  },
+};

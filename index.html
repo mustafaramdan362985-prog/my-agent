@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>مساعد مصطفى</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">م</div>
+    <div>
+      <h1>مساعد مصطفى</h1>
+      <p id="status">جاهز</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-memory" class="ghost" title="الذاكرة">🧠</button>
+    <button id="btn-new" class="ghost" title="محادثة جديدة">＋</button>
+  </div>
+</header>
+
+<main id="chat" class="chat">
+  <div class="welcome" id="welcome">
+    <h2>أهلاً يا مصطفى 👋</h2>
+    <p>أنا مساعدك الشخصي. فاكر شغلك وقواعدك، وبيقدر يقرا الوظايف واللينكات، ويكتب لك مواقع وبوستات.</p>
+    <div class="chips">
+      <button class="chip" data-q="إيه الوظايف الجديدة اللي نزلت؟">وظايف جديدة</button>
+      <button class="chip" data-q="اكتب لي بوست لينكد إن عن إني بدور على شغل ميكاترونكس">بوست لينكد إن</button>
+      <button class="chip" data-q="اعمل لي موقع شخصي بسيط باسمي">اعمل موقع</button>
+      <button class="chip" data-q="راجع الـ CV بتاعي وقولي إيه اللي ينقصه">راجع الـ CV</button>
+    </div>
+  </div>
+</main>
+
+<div class="composer">
+  <div id="typing" class="typing hidden"><span></span><span></span><span></span> <em id="typing-text">بيفكر…</em></div>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="اكتب رسالتك…" autocomplete="off"></textarea>
+    <button id="send" type="submit" title="ابعت">➤</button>
+  </form>
+  <p class="hint">Enter يبعت • Shift+Enter سطر جديد</p>
+</div>
+
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-card">
+    <h3>🧠 ذاكرة المساعد</h3>
+    <p class="muted">ده الملف اللي بيتقرا مع كل رسالة. تقدر تعدّله من ريبو الموقع.</p>
+    <pre id="sheet-body">…</pre>
+    <button id="sheet-close" class="ghost">تمام</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
