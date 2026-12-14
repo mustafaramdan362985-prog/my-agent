@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="مساعدي">
-<title>مساعد مصطفى</title>
+<title>Tizian — مساعدك الشخصي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
@@ -22,7 +22,7 @@
   <div class="brand">
     <div class="logo">م</div>
     <div>
-      <h1>مساعد مصطفى</h1>
+      <h1>Tizian</h1>
       <p id="status">جاهز</p>
     </div>
   </div>
@@ -35,7 +35,7 @@
 <main id="chat" class="chat">
   <div class="welcome" id="welcome">
     <h2>أهلاً يا مصطفى 👋</h2>
-    <p>مساعدك الشخصي: فاكر شغلك وقواعدك، بيقرا الوظايف واللينكات ويفتح الصفحات، ويكتب لك مواقع وبوستات جاهزة.</p>
+    <p>Tizian — مساعدك الشخصي. فاكر شغلك وقواعدك، بيبحث ويقرا الصفحات وينفّذ كود ويولّد صور، ويجهّز مواقع وبوستات وملفات.</p>
     <div class="chips">
       <button class="chip" data-q="إيه الوظايف الجديدة اللي نزلت؟">وظايف جديدة</button>
       <button class="chip" data-q="اكتب لي بوست لينكد إن عن إني بدور على شغل ميكاترونكس">بوست لينكد إن</button>
@@ -46,9 +46,12 @@
 </main>
 
 <div class="composer">
+  <div id="filechip" class="filechip hidden"><span id="filechip-name"></span><button type="button" id="filechip-x">✕</button></div>
   <div id="typing" class="typing hidden"><span></span><span></span><span></span> <em id="typing-text">بيفكر…</em></div>
   <form id="form">
-    <textarea id="input" rows="1" placeholder="اكتب رسالتك…" autocomplete="off"></textarea>
+    <button type="button" id="attach" title="ارفع صورة/PDF/صوت/فيديو">📎</button>
+    <input type="file" id="file" accept="image/*,application/pdf,audio/*,video/*,.pdf" hidden>
+    <textarea id="input" rows="1" placeholder="اكتب رسالتك… أو ارفع ملف" autocomplete="off"></textarea>
     <button id="send" type="submit" title="ابعت">➤</button>
   </form>
   <p class="hint">Enter يبعت • Shift+Enter سطر جديد</p>
@@ -63,6 +66,8 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" defer></script>
 <script src="app.js"></script>
 </body>
 </html>
