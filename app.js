@@ -19,6 +19,8 @@ let jobsText = '';
 let busy = false;
 let code = localStorage.getItem('pharos_code') || '';
 let unlocked = false;
+let userKey = localStorage.getItem('pharos_key') || '';
+let userProvider = localStorage.getItem('pharos_provider') || 'gemini';
 
 init();
 
@@ -50,7 +52,7 @@ function applyMode() {
   if (w) {
     w.textContent = unlocked
       ? 'Pharos — مساعدك الشخصي. فاكر شغلك وقواعدك، بيبحث ويقرا الصفحات وينفّذ كود ويولّد صور، ويجهّز مواقع وبوستات وملفات.'
-      : 'مساعد ذكي مجاني: بيبحث في الويب، يقرا الصفحات، ينفّذ كود، يولّد صور، ويكتب لك مواقع وبوستات. تقدر ترفع صورة أو PDF أو صوت وتخليه يحللها.';
+      : 'مساعد ذكي مجاني: بحث ويب، قراءة صفحات، تنفيذ كود، توليد صور، وكتابة مواقع وبوستات. تقدر ترفع صورة أو PDF أو صوت وتحلله — ولو عايز استخدام أكتر، حط مفتاحك المجاني من الإعدادات 🧠.';
   }
   const h = document.querySelector('#welcome h2');
   if (h) h.textContent = unlocked ? 'أهلاً يا مصطفى 👋' : 'أهلاً بيك 👋';
@@ -174,6 +176,8 @@ $('#btn-new').addEventListener('click', () => {
   input.value = ''; setStatus('محادثة جديدة');
 });
 $('#btn-memory').addEventListener('click', () => {
+  $('#byok-key').value = userKey;
+  $('#byok-provider').value = userProvider;
   $('#sheet-body').dataset.filled = '';
   applyMode();
   $('#sheet').classList.remove('hidden');
@@ -199,6 +203,22 @@ $('#code-save').addEventListener('click', async () => {
       st.textContent = 'الكود غلط.';
     }
   } catch (e) { st.textContent = 'مش قادر أتحقق دلوقتي.'; }
+});
+
+$('#byok-save').addEventListener('click', () => {
+  const k = $('#byok-key').value.trim();
+  const pr = $('#byok-provider').value;
+  if (!k) { $('#byok-status').textContent = 'الصق المفتاح الأول.'; return; }
+  userKey = k; userProvider = pr;
+  localStorage.setItem('pharos_key', k);
+  localStorage.setItem('pharos_provider', pr);
+  $('#byok-status').textContent = 'اتحفظ في المتصفح.';
+});
+
+$('#byok-clear').addEventListener('click', () => {
+  userKey = ''; localStorage.removeItem('pharos_key');
+  $('#byok-key').value = '';
+  $('#byok-status').textContent = 'اتمسح. رجعنا لمفاتيح الموقع.';
 });
 
 $('#code-clear').addEventListener('click', () => {
@@ -357,7 +377,7 @@ function stripActions(reply) {
 async function callChat(messages, linkContext) {
   const r = await fetch(API + '/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, system: systemPrompt(linkContext), code }),
+    body: JSON.stringify({ messages, system: systemPrompt(linkContext), code, userKey, userProvider }),
   });
   const d = await r.json();
   if (!r.ok || !d.reply) throw new Error(d.error || 'مش قادر أرد دلوقتي، جرب تاني.');
